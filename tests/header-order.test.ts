@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveHeaderAction } from '../src/shell/header-order';
+import { fillHeaderOrder, moveHeaderAction } from '../src/shell/header-order';
 
 /* ============================================================
  * 头栏图标排序（tests/header-order.test.ts）
@@ -16,6 +16,27 @@ import { moveHeaderAction } from '../src/shell/header-order';
 const ALL = (): boolean => true;
 /** 手机形态：这台设备不提供的三项看不见 */
 const PHONE = (id: string): boolean => !['para', 'paraBook', 'tts'].includes(id);
+
+describe('fillHeaderOrder · 旧顺序里缺的新动作要能参与排序', () => {
+  it('保留已有顺序，缺的按默认顺序补在后面', () => {
+    expect(fillHeaderOrder(['mark', 'toc'], ['toc', 'search', 'mark'])).toEqual(['mark', 'toc', 'search']);
+  });
+
+  it('空顺序就是整份默认顺序', () => {
+    expect(fillHeaderOrder([], ['toc', 'search', 'mark'])).toEqual(['toc', 'search', 'mark']);
+  });
+
+  it('不改入参', () => {
+    const saved = ['mark', 'toc'];
+    fillHeaderOrder(saved, ['toc', 'search', 'mark']);
+    expect(saved).toEqual(['mark', 'toc']);
+  });
+
+  it('补齐之后，原本不在旧顺序里的动作也能上下移', () => {
+    const base = fillHeaderOrder(['mark', 'toc'], ['toc', 'search', 'mark']);
+    expect(moveHeaderAction(base, 'search', -1, ALL)).toEqual(['mark', 'search', 'toc']);
+  });
+});
 
 describe('moveHeaderAction · 全部可见时就是相邻交换', () => {
   it('往下移：和紧跟的一颗换位', () => {

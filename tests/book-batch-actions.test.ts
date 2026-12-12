@@ -6,6 +6,8 @@ vi.mock('../src/core/notice', () => ({
 }));
 
 import { assignShelf, dispatchAction } from '../src/shell/actions';
+import { toRows } from '../src/shell/adapt';
+import { viewLibrary } from '../src/shell/render/study';
 import { DEFAULT_SHELL_STATE, getState, hydrateLibrary, setState } from '../src/shell/state';
 import { setShellSource, type ShellSource } from '../src/shell/source';
 import { DEFAULT_SETTINGS } from '../src/data/settings';
@@ -43,6 +45,11 @@ function seed(): Seeded {
       archive: (b: Record<string, unknown>) => {
         archived.push(String(b.id));
         b.archivedAt = Date.now();
+      },
+      restore: (b: Record<string, unknown>) => {
+        if (typeof b.archivedAt !== 'number') return false;
+        delete b.archivedAt;
+        return true;
       },
     },
     store,
@@ -131,6 +138,66 @@ describe('进入与退出多选', () => {
       expect(getState().libSel, act).toEqual([]);
       setState({ ...DEFAULT_SHELL_STATE, overlay: null });
     }
+  });
+});
+
+describe('已归档筛选下的批量选择', () => {
+  it('全选只选归档书，不再选在架书', () => {
+    const { books } = seed();
+    books[1].archivedAt = Date.now();
+    books[2].archivedAt = Date.now();
+    setState({ ...DEFAULT_SHELL_STATE, libFilter: 'archived', overlay: null });
+    enter();
+    dispatchAction('libselall', el());
+    expect(getState().libSel).toEqual(['b', 'c']);
+  });
+
+  it('已归档页的多选条给「恢复到书架」，不给归类 / 移出', () => {
+    const { books } = seed();
+    books[1].archivedAt = Date.now();
+    const rows = toRows(makeApp(), [books[1]] as never);
+    const html = viewLibrary({
+      rows,
+      total: 3,
+      archived: 1,
+      state: { ...DEFAULT_SHELL_STATE, libFilter: 'archived', libSelect: true },
+      libraryKey: 'k-archived',
+    });
+    expect(html).toContain('data-act="libselrestore"');
+    expect(html).not.toContain('data-act="libselclass"');
+    expect(html).not.toContain('data-act="libselremove"');
+  });
+
+  it('普通筛选仍是归类 + 移出', () => {
+    const { books } = seed();
+    const rows = toRows(makeApp(), books as never);
+    const html = viewLibrary({
+      rows,
+      total: 3,
+      archived: 0,
+      state: { ...DEFAULT_SHELL_STATE, libSelect: true },
+      libraryKey: 'k-all',
+    });
+    expect(html).toContain('data-act="libselclass"');
+    expect(html).toContain('data-act="libselremove"');
+    expect(html).not.toContain('data-act="libselrestore"');
+  });
+
+  it('批量恢复：只恢复选中的归档书，回到全部并报数量', () => {
+    const { books } = seed();
+    books[1].archivedAt = Date.now();
+    books[2].archivedAt = Date.now();
+    setState({ ...DEFAULT_SHELL_STATE, libFilter: 'archived', overlay: null });
+    enter();
+    dispatchAction('libselall', el());
+    dispatchAction('libselrestore', el());
+    expect(books[1].archivedAt).toBeUndefined();
+    expect(books[2].archivedAt).toBeUndefined();
+    expect(books[0].archivedAt).toBeUndefined();
+    expect(getState().libFilter).toBe('all');
+    expect(getState().libSelect).toBe(false);
+    expect(getState().libSel).toEqual([]);
+    expect(notices).toContain('已恢复 2 本，进度和划线都接上了');
   });
 });
 

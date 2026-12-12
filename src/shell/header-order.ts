@@ -13,6 +13,20 @@
 export type HeaderMoveDir = -1 | 1;
 
 /**
+ * 把顺序偏好补成完整清单：`order` 里已有的保持原位，缺的按 `all` 的默认顺序
+ * 接在后面；`order` 为空就是整份默认顺序。返回新数组，不改入参。
+ *
+ * 为什么需要：旧版本存下来的顺序可能只有当时那几颗，后来新增的动作不在里面。
+ * 设置页会把缺的补在末尾显示，但「上移 / 下移」若拿旧顺序当底，新动作不在
+ * 底稿里就换不动——按钮看得见、点了没反应。落盘前先补齐，排序才存得住。
+ */
+export function fillHeaderOrder(order: readonly string[], all: readonly string[]): string[] {
+  const out = order.slice();
+  for (const id of all) if (!out.includes(id)) out.push(id);
+  return out;
+}
+
+/**
  * 把 `id` 朝 `dir` 方向移动一位，跳过 `visible` 判为 false 的项。
  *
  * @returns 交换后的新数组；`null` = 动不了（id 不在、到边界、同方向没有

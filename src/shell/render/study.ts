@@ -377,8 +377,12 @@ export function viewLibrary(v: LibraryView): string {
         <i class="bzs-libseldiv" aria-hidden="true"></i>
         <button type="button" class="bzs-libselact" data-act="libselall">${allPicked(picked, shownIds) ? t('shelf.selectNoneShort') : t('shelf.selectAllShort')}</button>
         <span class="sp"></span>
-        <button type="button" class="bzs-libselact" data-act="libselclass"${picked.length ? '' : ' disabled'}>${t('shelf.batch.classifyShort')}</button>
-        <button type="button" class="bzs-libselact is-danger" data-act="libselremove"${picked.length ? '' : ' disabled'}>${t('shelf.batch.removeShort')}</button>
+        ${
+          state.libFilter === 'archived'
+            ? `<button type="button" class="bzs-libselact" data-act="libselrestore"${picked.length ? '' : ' disabled'}>${t('shelf.archived.restore')}</button>`
+            : `<button type="button" class="bzs-libselact" data-act="libselclass"${picked.length ? '' : ' disabled'}>${t('shelf.batch.classifyShort')}</button>
+        <button type="button" class="bzs-libselact is-danger" data-act="libselremove"${picked.length ? '' : ' disabled'}>${t('shelf.batch.removeShort')}</button>`
+        }
         <button type="button" class="bzs-libselx" data-act="libsel">${ico('x')}<span class="bzs-sr-only">${t('shelf.select.exit')}</span></button>
       </div>`
     : '';

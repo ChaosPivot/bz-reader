@@ -225,7 +225,7 @@ export interface ReaderPrefs {
   toolbar: ToolbarLayoutPrefs;
   /**
    * 阅读页右上角图标的顺序与隐藏项（隐藏的收进 ⋮）。
-   * 空数组 = 用默认顺序；只认 header-actions.ts 里那五个 id。
+   * 空数组 = 用默认顺序；只认设置页列出的那组 id（见 HEADER_IDS）。
    */
   headerOrder: string[];
   headerHidden: string[];
@@ -519,16 +519,30 @@ function clamp(n: unknown, min: number, max: number, fallback: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
-/** 头栏图标 id 白名单（与 view/header-actions.ts 的 SPEC 对齐，这里不 import 视图层） */
-const HEADER_IDS = [
+/**
+ * 头栏图标 id 白名单（与 view/header-actions.ts 的 SPEC 对齐，这里不 import 视图层）。
+ *
+ * 2026-12-12 补齐 `userFacingActionIds()` 的全部 16 项：2026-11-05 之后新增的
+ * 页缩略图 / 复制链接 / 回到上一处 / 导出本页为图片 / 识别扫描页 / 本页导读
+ * 一直没进来，设置页里这几行的开关和上下移写进去就被归一化丢掉，看起来点不动。
+ * `tests/header-prefs.test.ts` 钉住「这份名单 = 设置页实际列出的动作」，再加动作
+ * 时测试会先红，不会再漂移。
+ */
+export const HEADER_IDS = [
   'toc',
   'search',
   'mark',
   'type',
+  'thumb',
+  'copy',
+  'history',
+  'export',
+  'ocr',
   'para',
   'paraBook',
   'tts',
   'bookmap',
+  'guide',
   'immersive',
   'library',
 ] as const;

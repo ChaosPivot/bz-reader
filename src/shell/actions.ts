@@ -98,7 +98,7 @@ import { pickFolder } from '../core/folder-pick';
 import { REPO_URL, can, capLabel, type Cap } from '../data/entitlement';
 import { currentBzrData, purchaseUrlFor } from '../data/bzr-data';
 import { userFacingActionIds, isMobileHiddenAction, type HeaderActionId } from '../view/header-actions';
-import { moveHeaderAction } from './header-order';
+import { moveHeaderAction, fillHeaderOrder } from './header-order';
 import type { ReaderPrefs } from '../data/prefs';
 import { defaultToolbarLayout, TOOLBAR_ACT_IDS, type ToolbarActId } from '../data/toolbar-prefs';
 import { wikilinkOf, wikilinkOfMark } from '../data/wikilink';
@@ -217,7 +217,7 @@ import { endsSelection } from './selection-end';
 import { autoMarks } from './auto-mark';
 import { fromSidebarHit, shouldCollapseSidebar } from './sidebar-jump';
 import { shelfLabel } from './shelf-label';
-import { bookById, getShellSource, allBooks, liveBooks, shellPrefs, shellSettings } from './source';
+import { bookById, getShellSource, allBooks, liveBooks, shelfBooksFor, shellPrefs, shellSettings } from './source';
 import { openSupportDialog } from './support-dialog';
 import { openClipEmptyDialog } from './clip-empty-dialog';
 import { debugSnapshot } from '../data/debug-log';
@@ -591,18 +591,29 @@ function reshapeShelfCache(from: string, to: string): void {
 
 /**
  * 当前书库这一屏能看见的书 id。
- * 与书架页渲染同源（toRows → filterRows）：全选、批量归类、批量移出都读它，
- * 否则「全选」会把筛选 / 分类 / 搜索词之外的书一起选上。
+ *
+ * 与书架页渲染同源：书架停在「已归档」时页面画的是归档书，这里也必须用
+ * 归档书，否则全选 / 批量动作用的是一批屏幕里根本不存在的在架书，和当前
+ * 显示的书交集为空——「已选」永远 0 本，看起来就是按钮无效。
  */
 function visibleBookIds(): string[] {
   const app = getShellSource()?.app;
   if (!app) return [];
-  return filterRows(toRows(app, liveBooks()), getState()).map((r) => r.id);
+  const s = getState();
+  return filterRows(toRows(app, shelfBooksFor(s.libFilter)), s).map((r) => r.id);
 }
 
 /** 批量动作真正要动的书：选中 ∩ 当前可见。 */
 function selectedBookIds(): string[] {
   return visiblePicked(getState().libSel, visibleBookIds());
+}
+
+/** 批量动作入口：一本没选就提示，返回 null 让调用方直接收手。 */
+function selectedBookIdsOrNotify(): string[] | null {
+  const ids = selectedBookIds();
+  if (ids.length) return ids;
+  notify(t('shelf.batch.needPick'), 'info');
+  return null;
 }
 
 /**
@@ -2207,22 +2218,40 @@ export function dispatchAction(
       });
       break;
     case 'libselclass': {
-      const ids = selectedBookIds();
-      if (!ids.length) {
-        notify(t('shelf.batch.needPick'), 'info');
-        break;
-      }
+      const ids = selectedBookIdsOrNotify();
+      if (!ids) break;
       /* 从工具条点进来没有右键坐标：菜单贴着这颗按钮的下沿弹 */
       const box = el.getBoundingClientRect();
       openShelfMenu(ids, { x: box.left, y: box.bottom + 4 }, true);
       break;
     }
-    case 'libselremove': {
-      const ids = selectedBookIds();
-      if (!ids.length) {
-        notify(t('shelf.batch.needPick'), 'info');
-        break;
+    /* 归档页的批量恢复（2026-12-12）：归档书不在在架集合里，不能走「移出」；
+       恢复到书架和单本菜单同一条路，清归档标记，进度 / 划线原样接回。 */
+    case 'libselrestore': {
+      const ids = selectedBookIdsOrNotify();
+      if (!ids) break;
+      const src = getShellSource();
+      if (!src) break;
+      let n = 0;
+      for (const id of ids) {
+        const book = allBooks().find((b) => b.id === id);
+        if (!book || typeof book.archivedAt !== 'number') continue;
+        if (src.repo.restore(book)) n += 1;
       }
+      if (!n) break;
+      src.store.touch();
+      hydrateLibrary(src.repo.all(), getState().goal, getState().shelfList);
+      mutateState((s) => {
+        s.libFilter = 'all';
+        s.libSelect = false;
+        s.libSel = [];
+      });
+      notify(t('notice.book.revived', { n }));
+      break;
+    }
+    case 'libselremove': {
+      const ids = selectedBookIdsOrNotify();
+      if (!ids) break;
       overlay('removebooks', { ids });
       break;
     }
@@ -2996,7 +3025,7 @@ export function dispatchAction(
       const hidden = p.headerHidden.includes(id);
       src.setPrefs({
         headerHidden: hidden ? p.headerHidden.filter((x) => x !== id) : [...p.headerHidden, id],
-        headerOrder: p.headerOrder.length ? p.headerOrder : userFacingActionIds().slice(),
+        headerOrder: fillHeaderOrder(p.headerOrder, userFacingActionIds()),
       });
       rerender();
       break;
@@ -3015,7 +3044,7 @@ export function dispatchAction(
       const dir = Number(d.v) || 0;
       if (dir !== 1 && dir !== -1) break;
       const p = shellPrefs();
-      const base: string[] = p.headerOrder.length ? p.headerOrder : userFacingActionIds().slice();
+      const base = fillHeaderOrder(p.headerOrder, userFacingActionIds());
       const mobile = isMobileShell();
       const next = moveHeaderAction(base, id, dir, (x) => !(mobile && isMobileHiddenAction(x as HeaderActionId)));
       if (!next) break;

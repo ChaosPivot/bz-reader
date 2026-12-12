@@ -18,7 +18,7 @@ import { normalizePrefs } from '../data/prefs';
 import type { ReaderSettings } from '../data/settings';
 import { normalizeSettings } from '../data/settings';
 import type { ReaderStore } from '../data/store';
-import type { StudyPage } from './state';
+import type { LibFilter, StudyPage } from './state';
 import type { TextHit } from './text-search';
 import type { AiShotCapture } from './ai-context';
 
@@ -296,6 +296,16 @@ export function liveBooks(): ReaderBook[] {
  */
 export function archivedBooks(): ReaderBook[] {
   return allBooks().filter((b) => typeof b.archivedAt === 'number');
+}
+
+/**
+ * 书架当前筛选该读哪一批书：「已归档」读归档书，其余读在架书。
+ *
+ * 页面渲染与全选 / 批量动作必须走同一份。以前两处各写一遍判断，2026-12-12
+ * 就漂成了「页面画归档书、全选算在架书」——已选永远是 0 本。
+ */
+export function shelfBooksFor(filter: LibFilter): ReaderBook[] {
+  return filter === 'archived' ? archivedBooks() : liveBooks();
 }
 
 export function bookById(id: string): ReaderBook | undefined {

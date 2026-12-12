@@ -358,12 +358,12 @@ const STAT_ICON_SHIELD =
 /**
  * 统计：三颗图标卡。
  * 数字固定写死、不读在线 stats（2026-11-19 用户要求）：随版本发版冻结，
- * 每次发版由发版流程更新这三个常量。当前 = 1.8.0 这组。
+ * 每次发版由发版流程更新这三个常量。当前 = 2026-12-13 一组（高级用户 = 赞助人 + 自己卖的单数 + 外平台 9）。
  * 外壳带描边 + 悬停反馈 + 右侧小箭头，让人一眼看出是能点的。
  */
 const PIN_REWARD = 7;
-const PIN_PRO = 111;
-const PIN_PATRONS = 41;
+const PIN_PRO = 119;
+const PIN_PATRONS = 46;
 function statsHtml(_data: BzrData | null): string {
   const c = copy();
   const reward = PIN_REWARD.toLocaleString();

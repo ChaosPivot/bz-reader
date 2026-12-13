@@ -288,6 +288,19 @@ export interface IslandPrefs {
   focus: boolean;
   /** 隐私：失焦打码 */
   privacy: boolean;
+  /** 阅读卡：书封 / PDF 页缩略图、今日目标、本周、多书、金句、听书、预生成、扫描、选词、久读、今晚 */
+  cover: boolean;
+  todayCard: boolean;
+  books: boolean;
+  quote: boolean;
+  rest: boolean;
+  tonight: boolean;
+  voice: boolean;
+  task: boolean;
+  ocr: boolean;
+  selection: boolean;
+  /** 阅读卡动作：一键切墨水屏 */
+  eink: boolean;
 }
 
 export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
@@ -303,6 +316,18 @@ export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
   bookmark: true,
   focus: false,
   privacy: true,
+  cover: true,
+  todayCard: true,
+  books: true,
+  quote: true,
+  /* 久读提醒是打扰型，默认关；打开后按 45 分钟提醒 */
+  rest: false,
+  tonight: true,
+  voice: true,
+  task: true,
+  ocr: true,
+  selection: true,
+  eink: false,
 };
 
 export function normalizeIslandPrefs(raw: unknown): IslandPrefs {
@@ -321,6 +346,17 @@ export function normalizeIslandPrefs(raw: unknown): IslandPrefs {
     bookmark: on('bookmark'),
     focus: on('focus'),
     privacy: on('privacy'),
+    cover: on('cover'),
+    todayCard: on('todayCard'),
+    books: on('books'),
+    quote: on('quote'),
+    rest: on('rest'),
+    tonight: on('tonight'),
+    voice: on('voice'),
+    task: on('task'),
+    ocr: on('ocr'),
+    selection: on('selection'),
+    eink: on('eink'),
   };
 }
 

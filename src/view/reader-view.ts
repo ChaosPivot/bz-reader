@@ -146,7 +146,7 @@ import { chromeBottomOverlap } from './bottom-gap';
 import { destroyQuietly } from '../core/safe-destroy';
 import { anchoredPlacement } from '../shell/anchored-style';
 import { RT, onNotesChanged } from '../shell/runtime';
-import { addCheckin, checkinStats } from '../shell/checkin';
+import { addCheckin, checkinStats, dayKey } from '../shell/checkin';
 import { toTextHits, type TextHit } from '../shell/text-search';
 import { shouldNotifyRelocate } from './relocate-notify';
 import { isClipBookRecord } from '../data/clip-book-entry';
@@ -421,6 +421,7 @@ export class ReaderView extends ItemView {
   private stage: HTMLElement | null = null;
   private selbar: HTMLElement | null = null;
   private selbarHideTimer: number | null = null;
+  private lastSurfaceSelAt = 0;
   private pagesEl: HTMLElement | null = null;
   /** 正在等框选结果时，Esc / 再点一次「截图」用它取消上一次 */
   private aiShotCancel: (() => void) | null = null;
@@ -5231,6 +5232,16 @@ export class ReaderView extends ItemView {
     this.hideSelbar();
     this.setSel(info);
     if (!RT.sel) return;
+    /* 划词顺手挂一张轻卡：岛展开时能看节选、复制走；8 秒内不重复发 */
+    const selText = String(info.text || '').trim();
+    if (selText.length >= 2 && Date.now() - this.lastSurfaceSelAt > 8_000) {
+      this.lastSurfaceSelAt = Date.now();
+      try {
+        this.api.surface?.selection(selText, this.book?.reading.position.chapterTitle || '');
+      } catch {
+        /* 岛上不去不影响划词 */
+      }
+    }
 
     const live = markId || '';
     RT.selMarkId = live;
@@ -7008,15 +7019,31 @@ export class ReaderView extends ItemView {
       checkins?: Record<string, number>;
       goal?: number;
     };
-    const stats = checkinStats(data.checkins, data.goal || 18);
+    const goal = data.goal || 18;
+    const stats = checkinStats(data.checkins, goal);
     const pos = book.reading.position;
     const running = this.tracker.isRunning;
+    const notes = (book as unknown as { notes?: { highlights?: Array<{ text: string; chapterTitle?: string; createdAt: number }>; bookmarks?: unknown[] } }).notes;
+    const highlights = Array.isArray(notes?.highlights) ? notes.highlights : [];
+    const bookmarks = Array.isArray(notes?.bookmarks) ? notes.bookmarks : [];
+    const lastQuote = [...highlights].sort((a, b) => b.createdAt - a.createdAt)[0];
+    const tts = this.ttsProgressOf();
+    const task = this.ttsProgState;
+    const taskLive = task && (task.stage === 'queue' || task.stage === 'synth' || task.stage === 'pack');
+    const ocrStage = this.ocrBarStage;
+    const week: number[] = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      week.push(Math.floor((Number(data.checkins?.[dayKey(d)]) || 0) / 60));
+    }
+    const percent = typeof pos.percent === 'number' ? pos.percent : 0;
     return {
       bookId: book.id,
       title: book.meta.title || t('common.untitled'),
       author: book.meta.author || '',
       chapterTitle: pos.chapterTitle || '',
-      percent: typeof pos.percent === 'number' ? pos.percent : 0,
+      percent,
       seconds: running ? this.tracker.elapsedSeconds : this.surfacePausedSeconds,
       startedAt: running ? this.tracker.startedAt : 0,
       running,
@@ -7024,6 +7051,31 @@ export class ReaderView extends ItemView {
       todayMinutes: stats.todayMinutes,
       goalMinutes: Number(data.goal) || 18,
       streak: stats.streak,
+      coverPath: String(book.meta.coverPath || coverPathOf(book.id) || ''),
+      weekMinutes: week,
+      todayDone: stats.todayDone,
+      leftMinutes: stats.leftMinutes,
+      monthDays: stats.monthDays,
+      bookmarkCount: bookmarks.length,
+      highlightCount: highlights.length,
+      ttsIndex: tts?.index,
+      ttsTotal: tts?.total,
+      ttsTask: taskLive && task
+        ? {
+            kind: task.kind,
+            stage: task.stage,
+            done: task.done,
+            total: task.total,
+            chapter: task.chapter,
+            chapters: task.chapters,
+            reason: task.reason,
+          }
+        : null,
+      ocr: ocrStage?.kind === 'running' ? { done: ocrStage.done, total: ocrStage.total } : null,
+      lastQuote: lastQuote
+        ? { text: lastQuote.text, chapter: lastQuote.chapterTitle || '', at: lastQuote.createdAt }
+        : null,
+      ended: percent >= 0.999,
     };
   }
 
@@ -7056,6 +7108,15 @@ export class ReaderView extends ItemView {
         this.toggleBookmark(true);
         this.publishSurface();
         return true;
+      case 'tts-prev':
+      case 'tts-next': {
+        const player = this.ttsPlayer;
+        if (!player) return false;
+        if (action === 'tts-prev') player.prev();
+        else player.next();
+        window.setTimeout(() => this.publishSurface(), 300);
+        return true;
+      }
       case 'focus':
         this.toggleImmersive(undefined, true);
         return true;

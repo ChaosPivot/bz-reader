@@ -42,14 +42,13 @@ describe('统计卡', () => {
 });
 
 describe('正文顶部工具条', () => {
-  it('旧反馈路径整块移除，三张统计与三个入口挤进同一条工具条', () => {
+  it('旧反馈路径整块移除，只保留统计卡，不再有路线图/功能建议/问题反馈入口', () => {
     expect(html).not.toContain('bzs-chgn-fbpath');
     expect(html).not.toContain('data-copy-qq');
-    /* 桌面那条工具条：左边统计，右边三个视图入口 */
     const bar = html.slice(html.indexOf('bzs-chgn-toolbar'), html.indexOf('bzs-chgn-wrap'));
     expect(bar).toContain('data-stat="reward"');
     for (const key of ['roadmap', 'feature', 'bug']) {
-      expect(bar).toContain(`data-view-btn="${key}"`);
+      expect(bar).not.toContain(`data-view-btn="${key}"`);
     }
   });
 });

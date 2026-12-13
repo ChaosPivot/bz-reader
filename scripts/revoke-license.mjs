@@ -6,6 +6,7 @@
  *   node scripts/revoke-license.mjs --id BZR-AF-2026-0021
  *   node scripts/revoke-license.mjs --unrevoke BZR-AF-2026-0021
  *   node scripts/revoke-license.mjs --code "BZR2...."     # 老码（BZR1 没有码号）
+ *   node scripts/revoke-license.mjs --expired-trials [--dir <试用码留档目录>] [--dry-run]
  *   node scripts/revoke-license.mjs --list
  *
  * 改的是 docs/revoked.json：公开文件，**只写码号 / 摘要，不写码原文**。
@@ -19,8 +20,8 @@
  *     直接拒绝并让你先查清。
  *   · `updatedAt` 只增不减：插件拿它防重放，回退版本会让已封的码复活。
  * ============================================================ */
-import { createHash, createSign } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, createPublicKey, createSign, verify } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -120,6 +121,65 @@ function ledgerCounts() {
   }
 }
 
+/* ── 过期试用码扫地（2026-12-13 作者定） ──────────────────────
+ * 试用码号段 BZR-TR- 不进 ledger.json，`--id` 那道「台账里出现过」的
+ * 校验会把它们挡在门外。所以这里换个来源：直接读试用码留档（默认
+ * D:\Obsidian\bz-private\trial-codes，可用 --dir 或 BZ_TRIAL_DIR 改），
+ * 码号从**验过签的码本身**取，不手抄，不会打错字。
+ * 判据只有一条：plan=trial 且 exp 已经过去。
+ */
+const TRIAL_DIR = arg('dir') || process.env.BZ_TRIAL_DIR || 'D:/Obsidian/bz-private/trial-codes';
+
+function trialFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.txt$/i.test(name)) out.push(p);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out;
+}
+
+/** 从留档文本里抠出全部试用码：验签通过、plan=trial 的才收 */
+function readTrialCodes(dir) {
+  const codes = [];
+  for (const file of trialFiles(dir)) {
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      warn(`读不了 ${file}，跳过`);
+      continue;
+    }
+    for (const m of text.matchAll(/BZR2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g)) {
+      const [, p, s] = m[0].split('.');
+      const payloadBytes = Buffer.from(p.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      const sig = Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      let payload;
+      try {
+        payload = JSON.parse(payloadBytes.toString('utf8'));
+      } catch {
+        warn(`${file}: 有一枚码的 payload 解不开，跳过`);
+        continue;
+      }
+      if (payload?.plan !== 'trial') continue;
+      if (!existsSync(keyPath)) fail('找不到 scripts/keys/private.pem —— 验不了试用码留档');
+      const pub = createPublicKey(readFileSync(keyPath));
+      const ok = verify('sha256', payloadBytes, { key: pub, dsaEncoding: 'ieee-p1363' }, sig);
+      if (!ok) fail(`${file}: 有一枚试用码验签不过，不拿它进名单`);
+      if (typeof payload.id !== 'string' || !payload.id.trim()) {
+        warn(`${file}: 有一枚试用码没有码号，跳过`);
+        continue;
+      }
+      codes.push({ id: payload.id.trim().toUpperCase(), exp: Number(payload.exp) || 0, file });
+    }
+  }
+  return codes;
+}
+
 function writeList(list) {
   list.updatedAt = Math.max(Date.now(), list.updatedAt + 1);
   const doc = {
@@ -158,8 +218,52 @@ if (flag('list') || args.length === 0) {
   console.log(`  码号：${list.ids.length ? list.ids.join(', ') : '（无）'}`);
   console.log(`  摘要：${list.hashes.length ? list.hashes.join(', ') : '（无）'}`);
   if (args.length === 0) {
-    console.log('\n用法：--init | --id <码号> | --unrevoke <码号> | --code <激活码> | --list');
+    console.log('\n用法：--init | --id <码号> | --unrevoke <码号> | --code <激活码> | --expired-trials [--dir <目录>] [--dry-run] | --list');
   }
+  process.exit(0);
+}
+
+/* 过期试用码统一进停用名单：扫留档 → 验签 → 挑出 exp 已过的 → 追加 */
+if (flag('expired-trials')) {
+  const dry = flag('dry-run');
+  if (!existsSync(TRIAL_DIR)) fail(`试用码留档目录不存在：${TRIAL_DIR}`);
+  const now = Date.now();
+  const seen = new Set();
+  const add = [];
+  for (const t of readTrialCodes(TRIAL_DIR)) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    if (!ID_RE.test(t.id)) {
+      warn(`码号格式不对，跳过：${t.id}（${t.file}）`);
+      continue;
+    }
+    if (!t.exp) {
+      warn(`${t.id} 没有到期时间，不是试用码，跳过`);
+      continue;
+    }
+    if (t.exp >= now) continue;
+    if (list.ids.includes(t.id)) {
+      console.log(`· ${t.id} 已过期，名单里已有`);
+      continue;
+    }
+    add.push(t);
+  }
+  if (!add.length) {
+    console.log(`✓ 没有需要新增的过期试用码（扫描 ${TRIAL_DIR}，码号 ${seen.size} 枚）`);
+    summary(list);
+    process.exit(0);
+  }
+  for (const t of add) {
+    console.log(`${dry ? '将加入' : '加入'} ${t.id}（${new Date(t.exp).toLocaleDateString()} 到期）`);
+  }
+  if (dry) {
+    console.log('（--dry-run：没有写文件）');
+    process.exit(0);
+  }
+  for (const t of add) list.ids.push(t.id);
+  writeList(list);
+  console.log(`✓ 新增 ${add.length} 枚，docs/revoked.json 已重签`);
+  summary(list);
   process.exit(0);
 }
 
@@ -179,7 +283,18 @@ if (id) {
     warn('读不到 scripts/keys/issued/ledger.json，跳过「码号是否存在」校验');
   } else {
     const n = counts.get(id) || 0;
-    if (n === 0) fail(`台账里没有 ${id} —— 确认是不是打错了`);
+    if (n === 0) {
+      /* 试用码号段不进台账：留档里有这枚验过签的码就放行 */
+      let inTrial = false;
+      if (id.startsWith('BZR-TR-') && existsSync(TRIAL_DIR)) {
+        try {
+          inTrial = readTrialCodes(TRIAL_DIR).some((t) => t.id === id);
+        } catch {
+          inTrial = false;
+        }
+      }
+      if (!inTrial) fail(`台账里没有 ${id} —— 确认是不是打错了`);
+    }
     if (n > 1) fail(`${id} 在台账里出现 ${n} 次（同一码号签过多枚码），封一个会一起封掉，先查清`);
   }
   if (list.ids.includes(id)) fail(`${id} 已经在名单里了`);

@@ -50,7 +50,9 @@ export function openCrossSearch(deps: CrossSearchDeps): void {
 
   function setBusy(on: boolean): void {
     running = on;
-    stopFlag = on ? stopFlag : false;
+    /* 收尾时不能把 stopFlag 清掉：下面要用它决定显示「已停止」还是「没有匹配」。
+       停止旗标只在新一轮开始时重置（run 里已显式 stopFlag = false）。 */
+    if (on) stopFlag = false;
     go.disabled = on;
     go.setCssProps({ display: on ? 'none' : '' });
     stop.setCssProps({ display: on ? '' : 'none' });

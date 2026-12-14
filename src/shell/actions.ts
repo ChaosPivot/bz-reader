@@ -4819,6 +4819,8 @@ export function dispatchAction(
       );
       /* 没有定位串：卡上本来就不该出现这颗按钮，真点到了也不造无主划线 */
       if (!res) break;
+      /* 线已落袋，正文选区跟着收掉——与划词条上的「划线」同一套收尾 */
+      finishSelection('quotemark');
       if (res.created) {
         getShellSource()?.store.touch();
         repaint();

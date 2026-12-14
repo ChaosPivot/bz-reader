@@ -4,6 +4,7 @@
  * 划词工具条上这五颗动作，点完这件事就结束了：
  *   划线（selpen）、双链（selbilink）、复制（selcopy）、
  *   存为名词（selterm）、存为段落（selpassage）
+ * 书摘卡里的「划线」（quotemark）同样算：它落的就是划线本身。
  *
  * 结果已经落袋，选区继续亮着只会挡住正文；手机上更糟——系统会把两端手柄和
  * 「复制 / 全选 / 搜索」菜单一直挂着，压在刚弹出来的浮层下面。
@@ -18,6 +19,7 @@ const ENDS_SELECTION: ReadonlySet<string> = new Set([
   'selcopy',
   'selterm',
   'selpassage',
+  'quotemark',
 ]);
 
 /** 这个动作点完要不要把正文里的选区收掉 */

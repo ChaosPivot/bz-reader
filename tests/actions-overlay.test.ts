@@ -29,6 +29,7 @@ function installSource(opts: {
   app?: unknown;
   books?: unknown[];
   openBook?: (book: unknown, cfi?: string) => void;
+  clearSelection?: () => void;
 }): void {
   setShellSource({
     app: opts.app ?? makeApp(),
@@ -37,6 +38,7 @@ function installSource(opts: {
     settings: () => ({ ...DEFAULT_SETTINGS, exportDir: '书摘' }),
     openBook: opts.openBook ?? (() => undefined),
     setGoal: () => undefined,
+    clearSelection: opts.clearSelection,
   } as unknown as ShellSource);
 }
 
@@ -105,6 +107,21 @@ describe('书摘卡「划线」（原存笔记，2026-12-14）', () => {
     expect(notes.highlights[0].comment).toBeUndefined();
     /* 旧的存笔记会把这条追加进「书摘/书.md」；改成划线后一个文件都不写 */
     expect(adapter.files.size).toBe(0);
+  });
+
+  it('落线后收掉正文选区，与划词条上的划线一致', () => {
+    const book = testBook('b1', '书');
+    const clearSelection = vi.fn();
+    installSource({ books: [book], clearSelection });
+    setState({
+      ...DEFAULT_SHELL_STATE,
+      bookId: 'b1',
+      overlay: { kind: 'quote', text: '当前引文', chapterTitle: '第二章', cfiRange: 'c1' },
+    });
+
+    dispatchAction('quotemark', el());
+
+    expect(clearSelection).toHaveBeenCalledTimes(1);
   });
 });
 

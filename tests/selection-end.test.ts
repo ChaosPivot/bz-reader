@@ -11,8 +11,8 @@ import { endsSelection } from '../src/shell/selection-end';
  * 点已有划线的 hl* 也不算：那一下本来就没有新选区。
  */
 describe('endsSelection', () => {
-  it('五个落袋动作：要收选区', () => {
-    for (const act of ['selpen', 'selbilink', 'selcopy', 'selterm', 'selpassage']) {
+  it('六个落袋动作：要收选区', () => {
+    for (const act of ['selpen', 'selbilink', 'selcopy', 'selterm', 'selpassage', 'quotemark']) {
       expect(endsSelection(act), act).toBe(true);
     }
   });

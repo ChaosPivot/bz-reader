@@ -69,6 +69,105 @@ export interface ChangelogRelease {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-14',
+    added: [
+      {
+        domain: { zh: 'bz home', en: 'bz home' },
+        text: {
+          zh: '设置页新增 bz home 组，装没装、开没开一眼看清，还能直接打开它的灵动岛设置。',
+          en: 'The settings page now has a bz home group that shows at a glance whether it is missing, installed or enabled, and opens its Dynamic Island settings in one click.',
+        },
+      },
+      {
+        domain: { zh: '阅读上岛', en: 'Reading on the island' },
+        text: {
+          zh: '正在读的书、章节、进度与今日时长上到 bz home 的灵动岛，按钮点一下回到阅读页。',
+          en: "The book you are reading, its chapter, progress and today's time now appear on bz home's Dynamic Island, and its buttons take you back to the reader.",
+        },
+      },
+      {
+        domain: { zh: '上岛卡片', en: 'Island cards' },
+        text: {
+          zh: '灵动岛卡片按十二个场景重做，封面、听书波形、读完、久读、今晚各有各的样子。',
+          en: 'Island cards are rebuilt for twelve situations, so covers, audiobook waveforms and states like finished, long read and tonight each get their own look.',
+        },
+      },
+    ],
+    improved: [
+      {
+        domain: { zh: '更新日志', en: 'Changelog' },
+        text: {
+          zh: '更新日志页只留版本记录，去掉路线图、功能建议、问题反馈三块。',
+          en: 'The changelog page now keeps only version notes; the roadmap, feature requests and feedback sections are gone.',
+        },
+      },
+    ],
+    fixed: [
+      {
+        domain: { zh: '朗读续听', en: 'Read-aloud resume' },
+        text: {
+          zh: '手动停止后再点朗读，接着上次那一句继续，不再从页首重念。',
+          en: 'Pressing play after stopping the read-aloud now resumes at the last sentence instead of restarting at the top of the page.',
+        },
+        qq: 'https://pd.qq.com/s/dx1naess6b',
+      },
+      {
+        domain: { zh: '数据目录', en: 'Data folder' },
+        text: {
+          zh: '导出、导入、知识库镜像与离线包统一跟随自定义数据目录，升级后旧目录自动并入。',
+          en: 'Export, import, the knowledge mirror and offline packs now all follow your custom data folder, and the old folder is merged in on upgrade.',
+        },
+        qq: 'https://pd.qq.com/s/4rllbz4zdh',
+      },
+      {
+        domain: { zh: '同名书', en: 'Same-name books' },
+        text: {
+          zh: '并目录时同名书各记各的进度，不再串书。',
+          en: 'When folders are merged, books that share a name keep separate progress instead of overwriting each other.',
+        },
+      },
+      {
+        domain: { zh: '书摘卡', en: 'Clip card' },
+        text: {
+          zh: '卡上的「存笔记」改成「划线」，落一条划线、复用同位置的线，不再往导出目录写文件。',
+          en: 'The clip card’s “Save note” is now “Highlight”: it draws one highlight, reuses an existing one in place, and no longer writes a file into the export folder.',
+        },
+        qq: 'https://pd.qq.com/s/1o5zty1nf1',
+      },
+      {
+        domain: { zh: '书摘卡', en: 'Clip card' },
+        text: {
+          zh: '划完线顺手收掉正文选区，灰底和手机的系统手柄不再挂着。',
+          en: 'Drawing a highlight from the clip card now clears the text selection, so the grey band and the phone’s selection handles no longer linger.',
+        },
+      },
+      {
+        domain: { zh: '阅读页图标', en: 'Reading page icons' },
+        text: {
+          zh: '图标的开关与排序都能保存，页缩略图、复制链接等六项不再被丢掉。',
+          en: 'Icon toggles and their order on the reading page now save properly; page thumbnails, copy link and four more icons are no longer dropped.',
+        },
+        qq: 'https://pd.qq.com/s/2ctksqkmdz',
+      },
+      {
+        domain: { zh: '已归档', en: 'Archived books' },
+        text: {
+          zh: '书架「已归档」筛选下全选可用，批量条可以恢复到书架。',
+          en: 'Select all works under the Archived filter, and the bulk bar can move books back to the shelf.',
+        },
+        qq: 'https://pd.qq.com/s/amoitq03eu',
+      },
+      {
+        domain: { zh: '跨库搜索', en: 'Cross-library search' },
+        text: {
+          zh: '点停止后显示「已停止」，不再误报「没有匹配」。',
+          en: 'Stopping a cross-library search now shows “Stopped” instead of “No matches”.',
+        },
+      },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-10',
     added: [

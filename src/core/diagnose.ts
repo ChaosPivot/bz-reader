@@ -68,10 +68,11 @@ function probeIframe(opts: { src?: string; srcdoc?: string; sandbox?: boolean })
     frame.setAttribute('scrolling', 'no');
     frame.setCssProps({ position: 'absolute', left: '-9999px', width: '8px', height: '8px', border: '0', opacity: '0' });
     let settled = false;
+    let timer: number | null = null;
     const finish = (why: string): void => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
       frame.remove();
       resolve(why);
     };
@@ -80,7 +81,7 @@ function probeIframe(opts: { src?: string; srcdoc?: string; sandbox?: boolean })
     if (opts.src) frame.src = opts.src;
     else frame.srcdoc = opts.srcdoc ?? '';
     document.body.appendChild(frame);
-    const timer = window.setTimeout(() => finish('4s 无响应'), 4000);
+    timer = window.setTimeout(() => finish('4s 无响应'), 4000);
   });
 }
 

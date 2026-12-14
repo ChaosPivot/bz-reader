@@ -129,7 +129,6 @@ function ledgerCounts() {
  * 判据只有一条：plan=trial 且 exp 已经过去。
  */
 const TRIAL_DIR = arg('dir') || process.env.BZ_TRIAL_DIR || '';
-if (!TRIAL_DIR) fail('缺少试用码目录：用 --dir 或 BZ_TRIAL_DIR 指定');
 
 function trialFiles(dir) {
   const out = [];
@@ -227,6 +226,7 @@ if (flag('list') || args.length === 0) {
 /* 过期试用码统一进停用名单：扫留档 → 验签 → 挑出 exp 已过的 → 追加 */
 if (flag('expired-trials')) {
   const dry = flag('dry-run');
+  if (!TRIAL_DIR) fail('缺少试用码目录：用 --dir 或 BZ_TRIAL_DIR 指定');
   if (!existsSync(TRIAL_DIR)) fail(`试用码留档目录不存在：${TRIAL_DIR}`);
   const now = Date.now();
   const seen = new Set();

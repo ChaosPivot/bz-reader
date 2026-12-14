@@ -94,7 +94,7 @@
 <p align="center"><sub>bz Reader 上岛</sub></p>
 
 <p align="center">
-  <img src="docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么">
+  <img src="docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、复制选词、金句、久读提醒、今晚读什么">
 </p>
 
 ## 安装
@@ -353,7 +353,7 @@
 <p align="center"><sub>bz Reader on the island</sub></p>
 
 <p align="center">
-  <img src="docs/images/reader-island-en.jpg" width="720" alt="bz Reader on the island: today's goal, this week, three books open, reading cover, listen from the island, whole-book audio, scan and OCR, a book finished, select to ask, quote, long-read nudge, tonight's picks">
+  <img src="docs/images/reader-island-en.jpg" width="720" alt="bz Reader on the island: today's goal, this week, three books open, reading cover, listen from the island, whole-book audio, scan and OCR, a book finished, copy selection, quote, long-read nudge, tonight's picks">
 </p>
 
 ### Installation

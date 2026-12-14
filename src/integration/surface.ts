@@ -839,10 +839,6 @@ export class ReaderSurface {
         { type: 'title', text: t('island.week.title'), sub: `${range} · ${t('island.week.sub', { min: avg })}` },
         { type: 'series', values: week, label: t('island.week.title'), caption: '' },
       ],
-      actions: [
-        { id: 'stats', label: t('island.today.stats'), style: 'primary' },
-        { id: 'share', label: t('island.week.share'), icon: 'share' },
-      ],
       compact: {
         title: t('island.week.titleValue', { min: total }),
         sub: t('island.week.sub', { min: avg }),
@@ -1007,7 +1003,6 @@ export class ReaderSurface {
         { type: 'text', text: quote.text.slice(0, 160) },
       ],
       actions: [
-        { id: 'save-card', label: t('island.quote.save'), icon: 'image', style: 'primary' },
         { id: 'copy-selection', label: t('island.selection.copy'), icon: 'copy' },
       ],
       compact: {
@@ -1081,7 +1076,6 @@ export class ReaderSurface {
         },
       ],
       actions: [
-        { id: 'save-card', label: t('island.finished.card'), icon: 'image', style: 'primary' },
         { id: 'continue', label: t('island.finished.next'), icon: 'play' },
       ],
       compact: {

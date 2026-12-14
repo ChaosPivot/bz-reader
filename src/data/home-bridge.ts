@@ -120,6 +120,7 @@ export function openHomeIslandSettings(
       return invoke();
     }
     let tries = 0;
+    let timer = 0;
     const tick = (): void => {
       tries += 1;
       if (runtimeReady() || tries >= 20) {
@@ -127,7 +128,7 @@ export function openHomeIslandSettings(
         if (!invoke()) onFailed?.();
       }
     };
-    const timer = window.setInterval(tick, 50);
+    timer = window.setInterval(tick, 50);
     return true;
   } catch {
     return false;

@@ -86,43 +86,7 @@ interface ChangelogCopy {
   cancel: string;
   confirmBuy: string;
   confirmSupport: string;
-  /** 路线图状态筛选的「全部」 */
-  all: string;
-  /** 路线图状态与来源 */
-  statePlan: string;
-  stateDoing: string;
-  stateDone: string;
-  srcBuiltin: string;
-  srcGithub: string;
-  fbBug: string;
-  fbFeature: string;
-  fbTodo: string;
-  fbDone: string;
-  /** 作者否决（不做）——第三态，不是「已完成」 */
-  fbRejected: string;
-  /** 五态：采纳 / 进行中 / 不成立 */
-  fbAccepted: string;
-  /** 「采纳」旁边那枚小标：这条是作者自己的主意（自研需求） */
-  fbSelf: string;
-  fbDoing: string;
-  fbInvalid: string;
-  /** 卡片里那行「作者回复」的标签 */
-  fbReply: string;
-  /** 卡片里那行「核查结论」的标签 */
-  fbVerify: string;
-  /** 已完成条目上的发布版本标签 */
-  fbRelease: string;
-  fbEmpty: string;
-  fbSubmitted: string;
-  fbDoneAt: string;
-  fbSrcGithub: string;
-  fbSrcQqGroup: string;
   fbSrcQqChannel: string;
-  fbSrcQqFriend: string;
-  fbSrcBili: string;
-  fbSrcBiliComment: string;
-  /** 入口行 / 标题里的条数，如「3 条」 */
-  fbCount: (n: number) => string;
 }
 
 const COPY: Record<'zh' | 'en', ChangelogCopy> = {
@@ -157,36 +121,7 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     cancel: '取消',
     confirmBuy: '去购买',
     confirmSupport: '去支持',
-    all: '全部',
-    statePlan: '计划中',
-    stateDoing: '进行中',
-    stateDone: '已完成',
-    srcBuiltin: '内置',
-    srcGithub: 'GitHub',
-    fbBug: '问题反馈',
-    fbFeature: '功能建议',
-    fbTodo: '待办',
-    fbDone: '已完成',
-    fbRejected: '否决',
-    fbAccepted: '采纳',
-    fbSelf: '我的',
-    fbDoing: '进行中',
-    fbInvalid: '不成立',
-    /* 冒号跟着标签走：中文用全角、英文用半角，硬拼 `：` 会让英文界面
-       读成「Author reply：…」 */
-    fbReply: '作者回复：',
-    fbVerify: '核查结论：',
-    fbRelease: '发布版本',
-    fbEmpty: '暂无',
-    fbSubmitted: '提交',
-    fbDoneAt: '完成',
-    fbSrcGithub: 'GitHub issue',
-    fbSrcQqGroup: 'QQ 交流群',
     fbSrcQqChannel: 'QQ 频道',
-    fbSrcQqFriend: 'QQ 好友',
-    fbSrcBili: 'B 站私信',
-    fbSrcBiliComment: 'B 站评论区',
-    fbCount: (n) => `${n} 条`,
   },
   en: {
     added: 'New',
@@ -217,34 +152,7 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     cancel: 'Cancel',
     confirmBuy: 'Buy now',
     confirmSupport: 'Support',
-    all: 'All',
-    statePlan: 'Planned',
-    stateDoing: 'In progress',
-    stateDone: 'Done',
-    srcBuiltin: 'Built-in',
-    srcGithub: 'GitHub',
-    fbBug: 'Bugs',
-    fbFeature: 'Features',
-    fbTodo: 'To do',
-    fbDone: 'Done',
-    fbRejected: 'Rejected',
-    fbAccepted: 'Accepted',
-    fbSelf: 'Mine',
-    fbDoing: 'In progress',
-    fbInvalid: 'Not an issue',
-    fbReply: 'Author reply: ',
-    fbVerify: 'Verification: ',
-    fbRelease: 'Released in',
-    fbEmpty: 'None',
-    fbSubmitted: 'Filed',
-    fbDoneAt: 'Done',
-    fbSrcGithub: 'GitHub issue',
-    fbSrcQqGroup: 'QQ group',
     fbSrcQqChannel: 'QQ channel',
-    fbSrcQqFriend: 'QQ friend',
-    fbSrcBili: 'Bilibili DM',
-    fbSrcBiliComment: 'Bilibili comment',
-    fbCount: (n) => `${n} item${n === 1 ? '' : 's'}`,
   },
 } as const;
 

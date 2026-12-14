@@ -7060,7 +7060,7 @@ export class ReaderView extends ItemView {
     const stats = checkinStats(data.checkins, goal);
     const pos = book.reading.position;
     const running = this.tracker.isRunning;
-    const notes = (book as unknown as { notes?: { highlights?: Array<{ text: string; chapterTitle?: string; createdAt: number }>; bookmarks?: unknown[] } }).notes;
+    const notes = book.notes;
     const highlights = Array.isArray(notes?.highlights) ? notes.highlights : [];
     const bookmarks = Array.isArray(notes?.bookmarks) ? notes.bookmarks : [];
     const lastQuote = [...highlights].sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -7197,7 +7197,8 @@ export class ReaderView extends ItemView {
   }
 
   /** 每 60 秒记一次：停在同一页读很久时，只靠翻页触发会漏记 */
-  private startCheckinTimer(): void {    this.stopCheckinTimer();
+  private startCheckinTimer(): void {
+    this.stopCheckinTimer();
     this.checkinTimer = window.setInterval(() => this.flushCheckin(true), 60_000);
   }
 

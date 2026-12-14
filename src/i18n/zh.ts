@@ -1441,7 +1441,7 @@ export const ZH = {
   'settings.plugin.home.desc': '把正在读的书、进度和今日目标放上灵动岛，也能把笔记、文件和命令收进一页可停靠的面板。',
   'settings.plugin.home.enabled': '已启用',
   'settings.plugin.home.disabled': '已安装 · 未启用',
-    'settings.plugin.home.market': '去市场下载',
+  'settings.plugin.home.market': '去市场下载',
   'settings.plugin.home.github': '去 GitHub 下载',
   'settings.plugin.home.enable': '启用',
   'settings.plugin.home.enabledDone': 'bz home 已启用',

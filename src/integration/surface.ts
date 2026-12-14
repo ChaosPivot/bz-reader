@@ -590,9 +590,7 @@ export class ReaderSurface {
         { type: 'text', text: this.selectionText },
       ],
       actions: [
-        { id: 'explain', label: t('island.selection.explain'), style: 'primary' },
-        { id: 'translate', label: t('island.selection.translate') },
-        { id: 'summary', label: t('island.selection.summary') },
+        { id: 'copy-selection', label: t('island.selection.copy'), style: 'primary' },
       ],
       compact: {
         title: this.selectionText.slice(0, 12),

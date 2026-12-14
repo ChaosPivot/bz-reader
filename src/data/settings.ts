@@ -300,8 +300,6 @@ export interface IslandPrefs {
   task: boolean;
   ocr: boolean;
   selection: boolean;
-  /** 阅读卡动作：一键切墨水屏 */
-  eink: boolean;
 }
 
 export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
@@ -328,37 +326,16 @@ export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
   task: true,
   ocr: true,
   selection: true,
-  eink: false,
 };
 
 export function normalizeIslandPrefs(raw: unknown): IslandPrefs {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const on = (key: keyof IslandPrefs): boolean =>
-    typeof s[key] === 'boolean' ? (s[key] as boolean) : DEFAULT_ISLAND_PREFS[key];
-  return {
-    open: on('open'),
-    resume: on('resume'),
-    title: on('title'),
-    progress: on('progress'),
-    today: on('today'),
-    chapterName: on('chapterName'),
-    stats: on('stats'),
-    pause: on('pause'),
-    bookmark: on('bookmark'),
-    focus: on('focus'),
-    privacy: on('privacy'),
-    cover: on('cover'),
-    todayCard: on('todayCard'),
-    books: on('books'),
-    quote: on('quote'),
-    rest: on('rest'),
-    tonight: on('tonight'),
-    voice: on('voice'),
-    task: on('task'),
-    ocr: on('ocr'),
-    selection: on('selection'),
-    eink: on('eink'),
-  };
+  const out = {} as IslandPrefs;
+  for (const key of Object.keys(DEFAULT_ISLAND_PREFS) as Array<keyof IslandPrefs>) {
+    const value = s[key];
+    out[key] = typeof value === 'boolean' ? value : DEFAULT_ISLAND_PREFS[key];
+  }
+  return out;
 }
 
 export const DEFAULT_SETTINGS: ReaderSettings = {

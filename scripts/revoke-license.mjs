@@ -123,12 +123,13 @@ function ledgerCounts() {
 
 /* ── 过期试用码扫地（2026-12-13 作者定） ──────────────────────
  * 试用码号段 BZR-TR- 不进 ledger.json，`--id` 那道「台账里出现过」的
- * 校验会把它们挡在门外。所以这里换个来源：直接读试用码留档（默认
- * D:\Obsidian\bz-private\trial-codes，可用 --dir 或 BZ_TRIAL_DIR 改），
+ * 校验会把它们挡在门外。所以这里换个来源：直接读试用码留档（必须用
+ * --dir 或 BZ_TRIAL_DIR 指定目录，不写死本机路径），
  * 码号从**验过签的码本身**取，不手抄，不会打错字。
  * 判据只有一条：plan=trial 且 exp 已经过去。
  */
-const TRIAL_DIR = arg('dir') || process.env.BZ_TRIAL_DIR || 'D:/Obsidian/bz-private/trial-codes';
+const TRIAL_DIR = arg('dir') || process.env.BZ_TRIAL_DIR || '';
+if (!TRIAL_DIR) fail('缺少试用码目录：用 --dir 或 BZ_TRIAL_DIR 指定');
 
 function trialFiles(dir) {
   const out = [];

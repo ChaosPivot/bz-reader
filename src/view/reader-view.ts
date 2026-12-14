@@ -82,7 +82,7 @@ import { localRequester } from '../data/tts-request';
 import { ttsBarHtml, ttsBarLift, ttsSourceLabel } from './tts-bar';
 import { ocrBarAutoHide, ocrBarHtml, type OcrBarStage } from './ocr-bar';
 import { ttsResumeHtml } from './tts-resume';
-import { resumeAnchorOf, sameChapter, type TtsResumePoint } from '../core/tts-resume';
+import { atChapterEnd, canResumeStart, resumeAnchorOf, resumeStartAnchor, sameChapter, type TtsResumePoint } from '../core/tts-resume';
 import { ttsProgressHtml, type TtsTaskKind, type TtsTaskState } from './tts-progress';
 import { notify, notifyNow, type NoticeHandle } from '../core/notice';
 import { localeTag, t, type MsgKey } from '../i18n';
@@ -542,6 +542,14 @@ export class ReaderView extends ItemView {
   private ttsBarEl: HTMLElement | null = null;
   /** 续听浮窗（2026-11-15）：和朗读条同一个位置，停下之后出现 */
   private ttsResumeEl: HTMLElement | null = null;
+  /**
+   * 停止那一刻的 pageKey（2026-12-14）。
+   *
+   * 只用于「手动停止 → 再点朗读」：同页才接上次那一句。用户翻走之后
+   * 再点朗读，要的是从眼前这一页开始，不是被拽回旧位置。重开书 / 换视图
+   * 后为 null，交给「继续听」浮窗那条老路。
+   */
+  private ttsResumePageKey: string | null = null;
   /** 轮到这一章时，离线包对不上正文、已经回退实时合成 */
   private ttsPackStale = false;
   /**
@@ -1146,6 +1154,7 @@ export class ReaderView extends ItemView {
 
   async setState(state: unknown, result: { history: boolean }): Promise<void> {
     const s = (state ?? {}) as { bookId?: string; cfi?: string; file?: string; subpath?: string; query?: string };
+    const previousBookId = this.bookId;
     if (typeof s.bookId === 'string') this.bookId = s.bookId;
     else if (typeof s.file === 'string' && s.file) {
       /* 从 `[[书.epub]]` 点进来、或在文件浏览器里双击一本书：Obsidian 给的是
@@ -1155,6 +1164,8 @@ export class ReaderView extends ItemView {
       const book = this.api.repo.byPath(s.file) ?? this.adoptFile(s.file);
       if (book) this.bookId = book.id;
     }
+    /* 换书就作废「停止页」：同一页再点朗读不能接上一本的句子 */
+    if (this.bookId !== previousBookId) this.ttsResumePageKey = null;
     /* 带子路径进来（Live Preview 里点双链）：能解出 CFI 就顺手定位一次，
        解不出就落回上次位置——总比从书开头读起强。 */
     if (typeof s.subpath === 'string' && s.subpath) {
@@ -2724,6 +2735,31 @@ export class ReaderView extends ItemView {
     return this.host.exportChapters(opts ?? {});
   }
 
+  /**
+   * 手动再点朗读时从哪起播（2026-12-14）。
+   *
+   * 系统语音是整页念，没有逐句定位；其余引擎在「同书、同章、同页停下」
+   * 时用续听锚点，任何一条不满足都返回 undefined，让 speakPage 走页首。
+   */
+  private resumeAnchorForPlay(): PageAnchor | undefined {
+    if (!this.ttsEngineIsNetwork()) return undefined;
+    const p = shellSettings().ttsResume;
+    if (!p) return undefined;
+    const chapter = {
+      title: this.host.currentChapterTitle?.() ?? '',
+      index: this.host.currentChapterIndex,
+    };
+    const ctx = {
+      bookId: this.bookId,
+      pageKey: this.host.pageKey,
+      stoppedPageKey: this.ttsResumePageKey,
+    };
+    /* 先做便宜判断，不合条件就不必扫整章块 */
+    if (!canResumeStart(p, chapter, ctx)) return undefined;
+    const blocks = this.host.currentChapterBlocks?.() ?? [];
+    return resumeStartAnchor(p, blocks, chapter, ctx) ?? undefined;
+  }
+
   private toggleTts(): void {
     /* 「准备中」也算开着：再点一下是取消，不是又排一遍队（2026-11-15）。
        以前这里只看 speaking，而 speaking 要等播放器建好才为 true——中间
@@ -2748,7 +2784,7 @@ export class ReaderView extends ItemView {
       this.showTtsBar();
       this.syncToolState();
     }
-    this.speakPage(token);
+    this.speakPage(token, this.resumeAnchorForPlay());
   }
 
   /**
@@ -3460,6 +3496,7 @@ export class ReaderView extends ItemView {
       updatedAt: Date.now(),
     };
     getShellSource()?.setSettings({ ttsResume: point });
+    this.ttsResumePageKey = this.host.pageKey;
     return point;
   }
 
@@ -3480,7 +3517,7 @@ export class ReaderView extends ItemView {
       index: this.host.currentChapterIndex,
     };
     if (!sameChapter(p, chapter)) return;
-    if (p.total > 0 && p.index >= p.total - 1) return;
+    if (atChapterEnd(p)) return;
     this.showTtsResume(p);
   }
 

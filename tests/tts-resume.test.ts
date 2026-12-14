@@ -3,6 +3,7 @@ import { ttsResumeHtml } from '../src/view/tts-resume';
 import {
   normalizeTtsResume,
   resumeAnchorOf,
+  resumeStartAnchor,
   sameChapter,
   type TtsResumePoint,
 } from '../src/core/tts-resume';
@@ -125,6 +126,48 @@ describe('resumeAnchorOf', () => {
         index: 2,
       }),
     ).toBeNull();
+  });
+});
+
+describe('resumeStartAnchor', () => {
+  const blocks = [
+    { tag: 'p', text: '第一章开头。', raw: '第一章开头。' },
+    { tag: 'p', text: '他推开门走了进去。', raw: '他推开门走了进去。' },
+  ];
+  const chapter = { title: '第三章', index: 2 };
+  const ctx = { bookId: 'b1', pageKey: '2:3/10', stoppedPageKey: '2:3/10' };
+  const here = point({ block: 1, at: 0, len: 9, text: '他推开门走了进去。' });
+
+  it('同书同章同一页：从记录的那一句起播', () => {
+    expect(resumeStartAnchor(here, blocks, chapter, ctx)).toEqual({ block: 1, offset: 0 });
+  });
+
+  it('停止后翻到同一章另一页：不把用户拽回旧页，退回页首', () => {
+    expect(resumeStartAnchor(here, blocks, chapter, { ...ctx, pageKey: '2:5/10' })).toBeNull();
+  });
+
+  it('这次视图没记过停止页（重开书 / 新会话）：交给浮窗路径', () => {
+    expect(resumeStartAnchor(here, blocks, chapter, { ...ctx, stoppedPageKey: null })).toBeNull();
+  });
+
+  it('换了书：旧书进度不串到新书', () => {
+    expect(resumeStartAnchor(here, blocks, chapter, { ...ctx, bookId: 'b2' })).toBeNull();
+  });
+
+  it('换了章：不跳回旧章', () => {
+    expect(resumeStartAnchor(here, blocks, { title: '第四章', index: 3 }, ctx)).toBeNull();
+  });
+
+  it('停在本章最后一句：不续听，退回页首', () => {
+    expect(resumeStartAnchor(point({ index: 213, total: 214 }), blocks, chapter, ctx)).toBeNull();
+  });
+
+  it('正文改得找不到原句：不跳错位置', () => {
+    expect(resumeStartAnchor(point({ text: '这句话已经不存在了。' }), blocks, chapter, ctx)).toBeNull();
+  });
+
+  it('没有记录：返回 null', () => {
+    expect(resumeStartAnchor(null, blocks, chapter, ctx)).toBeNull();
   });
 });
 

@@ -128,3 +128,52 @@ export function resumeAnchorOf(
   }
   return null;
 }
+
+/** 手动再点朗读时的上下文：哪本书、现在哪一页、停止时哪一页 */
+export interface ResumeStartContext {
+  bookId: string;
+  /** 当前「章:页」指纹（host.pageKey） */
+  pageKey: string;
+  /** 停止那一刻的指纹；没有停止页（重开书 / 新会话）为 null */
+  stoppedPageKey: string | null;
+}
+
+/** 是不是停在本章最后一句：那时「续听」只会把最后一句再念一遍 */
+export function atChapterEnd(point: Pick<TtsResumePoint, 'index' | 'total'>): boolean {
+  return point.total > 0 && point.index >= point.total - 1;
+}
+
+/**
+ * 这条记录能不能用于「手动再点朗读」的起播。
+ *
+ * 便宜判断先做：同书、同页、同章、不是章末。全部通过才值得去建整章块；
+ * 真正的锚点对位交给 `resumeStartAnchor` / `resumeAnchorOf`。
+ */
+export function canResumeStart(
+  point: TtsResumePoint | null,
+  chapter: ResumeChapter,
+  ctx: ResumeStartContext,
+): point is TtsResumePoint {
+  if (!point) return false;
+  if (!ctx.stoppedPageKey || ctx.stoppedPageKey !== ctx.pageKey) return false;
+  if (point.bookId !== ctx.bookId) return false;
+  if (atChapterEnd(point)) return false;
+  return sameChapter(point, chapter);
+}
+
+/**
+ * 手动再点朗读时从哪起播。
+ *
+ * 只接「同一本书、同一页停下」的那一次：用户翻到别的页再点朗读，要的是
+ * 从眼前这一页开始，不是被拽回刚才那一句。章末、换章、正文对不上一律
+ * 返回 null，交给 speakPage 用当前页页首兜底。
+ */
+export function resumeStartAnchor(
+  point: TtsResumePoint | null,
+  blocks: readonly ScriptBlock[],
+  chapter: ResumeChapter,
+  ctx: ResumeStartContext,
+): PageAnchor | null {
+  if (!canResumeStart(point, chapter, ctx)) return null;
+  return resumeAnchorOf(point, blocks, chapter);
+}

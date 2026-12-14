@@ -73,7 +73,7 @@ import {
   setIdeaDraft,
 } from './state';
 import { allBooks, getShellSource, liveBooks, shellPrefs, shellSettings } from './source';
-import { aiReady } from '../data/settings';
+import { aiReady, exportDirOf } from '../data/settings';
 import { renderAiMarkdown } from './ai-md';
 import { bzEmbedder, bzEntryReady } from '../data/bz-bridge';
 import { kbDoneOf } from '../data/kb-link';
@@ -477,7 +477,7 @@ function overlayExport(bookId?: string): string {
     book ? esc(book.meta.title) : '全部书籍',
     `<div class="bzs-md">${esc(md)}</div>
      <div class="bzs-mini" style="margin-top:10px;line-height:1.9">每条引文都带章节与定位；导出到「${esc(
-       shellSettings().exportDir,
+       exportDirOf(shellSettings()),
      )}」目录，不覆盖你手写的同名笔记。</div>`,
     `<button class="bzs-btn" data-act="copytext" data-text="${esc(md)}">复制 Markdown</button>${closeBtn()}`,
     'wide',

@@ -15,7 +15,7 @@
 
 import {
   OFFLINE_MANIFEST,
-  OFFLINE_ROOT,
+  offlineRootOf,
   packagePath,
   parseOfflineBook,
   serializeOfflineBook,
@@ -151,8 +151,9 @@ export async function readChapter(fs: PackFS, title: string, chapter: OfflineCha
 export async function scanPacks(fs: PackFS): Promise<Array<{ ref: PackRef; book: OfflineBook }>> {
   const out: Array<{ ref: PackRef; book: OfflineBook }> = [];
   try {
-    if (!(await fs.exists(OFFLINE_ROOT))) return out;
-    const { folders } = await fs.list(OFFLINE_ROOT);
+    const root = offlineRootOf();
+    if (!(await fs.exists(root))) return out;
+    const { folders } = await fs.list(root);
     for (const dir of folders) {
       const title = dir.split('/').pop() ?? '';
       if (!title) continue;

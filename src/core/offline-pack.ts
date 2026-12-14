@@ -20,6 +20,8 @@
  * 音频都在调用方，这样规则层能在 node 里逐条断言。
  * ============================================================ */
 
+import { LEGACY_OFFLINE_DIR, rootSubdir } from './plugin-path';
+
 /**
  * 清单版本。改结构就 +1，旧包一律不认，免得半懂不懂地播错。
  *
@@ -30,8 +32,13 @@
  */
 export const OFFLINE_VERSION = 3;
 
-/** 库内根目录。整目录可被用户直接拷走 / 放进别的库。 */
-export const OFFLINE_ROOT = 'bz-reader/offline';
+/** 旧版固定目录（2026-12-14 起跟随数据根，这里只作兼容与旧包清理） */
+export const OFFLINE_ROOT = LEGACY_OFFLINE_DIR;
+
+/** 离线音频目录：`<数据根>/offline`，默认仍是 `bz-reader/offline` */
+export function offlineRootOf(): string {
+  return rootSubdir('offline');
+}
 
 /** 清单文件名 */
 export const OFFLINE_MANIFEST = 'manifest.json';
@@ -107,7 +114,7 @@ export function shortHash(raw: string): string {
 }
 
 export function packagePath(bookTitle: string): string {
-  return `${OFFLINE_ROOT}/${safeName(bookTitle)}-${shortHash(bookTitle)}`;
+  return `${offlineRootOf()}/${safeName(bookTitle)}-${shortHash(bookTitle)}`;
 }
 
 /**

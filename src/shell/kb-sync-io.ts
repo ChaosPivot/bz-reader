@@ -18,7 +18,8 @@
  * ============================================================ */
 import type { App } from 'obsidian';
 import { ensureDir } from '../data/export';
-import { buildKbNote, KB_SYNC_DIR, kbNotePath, kbNotePathAlt } from '../data/kb-sync';
+import { buildKbNote, KB_SYNC_DIR, kbNotePath, kbNotePathAlt, kbSyncDirOf } from '../data/kb-sync';
+import { LEGACY_KB_DIR } from '../core/plugin-path';
 import type { ReaderBook } from '../data/schema';
 
 /** 攒多久写一次：太短会在快速划几句时连写，太长会让人以为「没同步」 */
@@ -31,14 +32,37 @@ type AppLike = App | null | undefined;
 
 /** 主路径被别的书占着就换备用路径（读不到 / 没 bookId 都当自己的） */
 async function targetPathOf(app: App, book: ReaderBook): Promise<string> {
-  const primary = kbNotePath(book);
+  const dir = kbSyncDirOf();
+  const primary = kbNotePath(book, dir);
   try {
     const adapter = app.vault?.adapter;
-    if (!adapter || !(await adapter.exists(primary))) return primary;
+    if (!adapter) return primary;
+    if (!(await adapter.exists(primary))) {
+      /* 旧布局归并（2026-12-14）：镜像还在 `bz-reader/kb`、数据根已经
+         改到别处时，先把它搬过来再写——否则 bz 会同时看见新旧两份。 */
+      if (dir !== LEGACY_KB_DIR) {
+        for (const legacy of [kbNotePath(book, LEGACY_KB_DIR), kbNotePathAlt(book, LEGACY_KB_DIR)]) {
+          if (!(await adapter.exists(legacy).catch(() => false))) continue;
+          /* 同名不同书：旧镜像可能是另一本书的（《活着》两本），不能搬过来
+             再覆盖，留着让那本书自己认领。 */
+          try {
+            const head = String(await adapter.read(legacy)).slice(0, 600);
+            const owner = /^bookId:\s*"([^"]*)"/m.exec(head);
+            if (owner && owner[1] && owner[1] !== book.id) continue;
+          } catch {
+            /* 读不到就按自己的搬，至少不丢 */
+          }
+          await ensureDir(app, dir);
+          await adapter.rename(legacy, primary).catch(() => undefined);
+          break;
+        }
+      }
+      return primary;
+    }
     const text = String(await adapter.read(primary)).slice(0, 600);
     const match = /^bookId:\s*"([^"]*)"/m.exec(text);
     if (!match || !match[1] || match[1] === book.id) return primary;
-    return kbNotePathAlt(book);
+    return kbNotePathAlt(book, dir);
   } catch {
     return primary;
   }
@@ -77,7 +101,7 @@ export async function kbSyncWrite(app: AppLike, book: ReaderBook | null | undefi
       await kbSyncDrop(app, book);
       return false;
     }
-    await ensureDir(app, KB_SYNC_DIR);
+    await ensureDir(app, kbSyncDirOf());
     const path = await targetPathOf(app, book);
     const tmp = `${path}.tmp`;
     try {
@@ -116,12 +140,15 @@ export async function kbSyncEnsure(app: AppLike, book: ReaderBook | null | undef
   return kbSyncWrite(app, book);
 }
 
-/** 删镜像（真删书时用）：主路径与备用路径都清 */
+/** 删镜像（真删书时用）：当前目录、备用名与旧版固定目录都清 */
 export async function kbSyncDrop(app: AppLike, book: ReaderBook | null | undefined): Promise<void> {
   if (!app || !book) return;
   const adapter = app?.vault?.adapter;
   if (!adapter) return;
-  for (const path of [kbNotePath(book), kbNotePathAlt(book)]) {
+  const dir = kbSyncDirOf();
+  const paths = [kbNotePath(book, dir), kbNotePathAlt(book, dir)];
+  if (dir !== KB_SYNC_DIR) paths.push(kbNotePath(book, KB_SYNC_DIR), kbNotePathAlt(book, KB_SYNC_DIR));
+  for (const path of paths) {
     try {
       if (await adapter.exists(path)) await adapter.remove(path);
     } catch {

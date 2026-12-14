@@ -7,10 +7,15 @@
  * ============================================================ */
 import type { App } from 'obsidian';
 import { notify } from '../core/notice';
+import { rootSubdir } from '../core/plugin-path';
 import { t } from '../i18n';
 import type { BookRepo } from './book-repo';
 import { fingerprintOf } from './fingerprint';
 
+/**
+ * 旧版固定导入目录（2026-12-14 起只作兼容常量）。
+ * 实际落点由 `importDirOf(settings)` 跟随数据根；调用方不传目录时用根下 books。
+ */
 export const IMPORT_FOLDER = 'bz-reader/books';
 
 /**
@@ -84,7 +89,7 @@ export async function importDetailed(
   app: App,
   files: File[],
   accept: string[] = ['epub', 'txt', 'pdf'],
-  folderRaw: string = IMPORT_FOLDER,
+  folderRaw: string = rootSubdir('books'),
   repo?: BookRepo,
 ): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
@@ -133,7 +138,7 @@ export async function importFiles(
   app: App,
   files: File[],
   accept: string[] = ['epub', 'txt', 'pdf'],
-  folderRaw: string = IMPORT_FOLDER,
+  folderRaw: string = rootSubdir('books'),
 ): Promise<string[]> {
   const results = await importDetailed(app, files, accept, folderRaw);
   return results.filter((r) => r.written).map((r) => r.path);
@@ -143,7 +148,7 @@ export async function importFiles(
 export function pickAndImport(
   app: App,
   accept: string[] = ['epub', 'txt', 'pdf'],
-  folderRaw: string = IMPORT_FOLDER,
+  folderRaw: string = rootSubdir('books'),
   repo?: BookRepo,
 ): Promise<ImportResult[] | null> {
   return new Promise((resolve) => {

@@ -39,7 +39,7 @@ import { ACCENT_OPTIONS, accentLabel, FONT_FAMILIES, fontLabel, FONT_SIZE_RANGE,
 import { PDF_DARK_DIM_RANGE } from '../../data/pdf-dark';
 import { ttsEngineReady, type TtsEngine } from '../../core/tts-engine';
 import { HIGHLIGHT_COLORS, colorLabel } from '../../data/notes';
-import { DEFAULT_SETTINGS, ocrEngineChoices, type ReaderSettings } from '../../data/settings';
+import { exportDirOf, importDirOf, ocrEngineChoices, type ReaderSettings } from '../../data/settings';
 import { PLACEHOLDERS, builtinTemplate, previewVars, renderExportItem } from '../../data/link-template';
 import {
   AI_PROVIDER_REGISTRY,
@@ -636,7 +636,7 @@ export function viewSettings(v: SettingsView): string {
       )}</div>
       <div class="bzs-setrow"><label>${t('settings.exportDir')}</label>
         <button class="bzs-pickdir" data-act="pickexportdir"><span class="bzs-sr-only">${t('settings.pickFromList')}</span>
-          <span>${esc(s.exportDir)}/</span>${ico('folder') || ''}<i>${t('settings.pick')}</i>
+          <span>${esc(exportDirOf(s))}/</span>${ico('folder') || ''}<i>${t('settings.pick')}</i>
         </button></div>
       ${toggle('exportComments', s.exportComments, t('settings.exportComments'))}
       ${tplBlock}`,
@@ -649,7 +649,7 @@ export function viewSettings(v: SettingsView): string {
      备份说明紧跟在备份按钮下面（它说的是备份，不该挂在调试开关的脚下）；
      调试那一项只留一句「只在排查问题时打开」。 */
   const dir = dataDirOf();
-  const importDir = s.importDir || DEFAULT_SETTINGS.importDir;
+  const importDir = importDirOf(s);
   const dataGrp = grp(
     'data',
     t('settings.grp.data'),
@@ -678,7 +678,7 @@ export function viewSettings(v: SettingsView): string {
           <button class="bzs-btn sm" data-act="debugcopy">${t('settings.debugLog.copy')}</button>
         </div>`,
       ),
-    { summary: (s.exportDir || '/').replace(/\/+$/, '').split('/').pop() || '/' },
+    { summary: exportDirOf(s).replace(/\/+$/, '').split('/').pop() || '/' },
   );
 
   /* PDF 单独一组：翻页 / 单双页 / 缩放 / 批注 / 反链 / 导出倍率 / 自动复制 /

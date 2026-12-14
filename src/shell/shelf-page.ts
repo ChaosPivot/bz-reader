@@ -10,6 +10,7 @@
 import type { ReaderBook } from '../data/schema';
 import { t } from '../i18n';
 import { normalizeExportDir } from '../data/export';
+import { exportDirOf } from '../data/settings';
 import { collectStats } from '../data/stats';
 import { can } from '../data/entitlement';
 import { filterRows, toRows } from './adapt';
@@ -246,7 +247,7 @@ export function buildShelfPage(state: ShellState, books: ReaderBook[], compact: 
       if (!can('aiLog')) return buildShelfPage({ ...state, studyPage: 'library' }, books, compact);
       /* 与真正落盘同一条规范化：`/` 和空串都是库根，`..` / `.` 段丢干净。
          确认层显示的路径要与实际写入的目录一致。 */
-      const dir = normalizeExportDir(shellSettings().exportDir);
+      const dir = normalizeExportDir(exportDirOf(shellSettings()));
       const historyView = {
         sessions,
         kind: state.aiKind as AiKindFilter,

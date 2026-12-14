@@ -41,10 +41,14 @@ export function pluginVaultPath(app: App, rel: string): string {
 }
 
 /* ─────────── 数据根（用户可改） ───────────
- * 库根只放一个容器 `bz-reader/`，里面三份东西各占一个子目录：
+ * 库根只放一个容器 `bz-reader/`，里面几份东西各占一个子目录：
  *   storage/  插件私有数据（bz-reader.json + covers/）
  *   books/    用户导入的书
  *   notes/    导出的书摘
+ *   kb/       知识库镜像
+ *   offline/  离线音频
+ * 2026-12-14 起全部目录由数据根推导：默认根是 `bz-reader`，用户把数据目录
+ * 改到 `BZ数据` 后，五类内容一起进 `BZ数据/`，不会再散在库根。
  * 分开是因为归属不同：`storage` 删了只是丢进度，`books` 删了是丢用户的藏书，
  * `notes` 删了是丢笔记。混在一起会让人以为删掉整棵目录的代价是一样的。
  *
@@ -62,6 +66,30 @@ export function pluginVaultPath(app: App, rel: string): string {
 
 /** 默认数据目录：库根 `bz-reader/storage` */
 export const DEFAULT_DATA_DIR = 'bz-reader/storage';
+
+/**
+ * 默认数据根：库根 `bz-reader`。
+ *
+ * 2026-12-14 起所有落盘目录都以数据根为唯一基准：
+ *   storage/  bz-reader.json + 封面 / OCR / 画像
+ *   books/    用户导入的书
+ *   notes/    导出的书摘
+ *   kb/       知识库镜像
+ *   offline/  离线音频
+ *
+ * 默认数据目录是 `<根>/storage`，所以老用户路径一个字都不变；用户把数据目录
+ * 指到 `BZ数据` 时，根就是 `BZ数据`，五类内容都跟着进去。
+ */
+export const DEFAULT_ROOT = 'bz-reader';
+
+/** 旧版固定导出目录：没被用户改过时视为「跟随数据根」 */
+export const LEGACY_EXPORT_DIR = 'bz-reader/notes';
+/** 旧版固定导入目录：没被用户改过时视为「跟随数据根」 */
+export const LEGACY_IMPORT_DIR = 'bz-reader/books';
+/** 旧版固定知识库镜像目录：给 bz 兜底与旧布局清理用 */
+export const LEGACY_KB_DIR = 'bz-reader/kb';
+/** 旧版固定离线音频目录：给旧布局清理用 */
+export const LEGACY_OFFLINE_DIR = 'bz-reader/offline';
 
 const LS_DATA_DIR = 'bzs-data-dir-v1';
 
@@ -103,6 +131,31 @@ export function setDataDir(dir: string): string {
     /* 存不下不影响本次会话 */
   }
   return next;
+}
+
+/**
+ * 数据目录 → 数据根（纯函数）。
+ *
+ * 默认数据目录是 `<根>/storage`，其余情况数据目录自己就是根。这样老用户
+ * （`bz-reader/storage`）的 books/notes/kb/offline 仍然在 `bz-reader/` 下，
+ * 自定义目录（`BZ数据`）则五类内容都收进 `BZ数据/`。
+ */
+export function rootOfDataDir(dir: string | null | undefined): string {
+  const d = normalizeDataDir(dir);
+  const segs = d.split('/');
+  return segs.length > 1 && segs[segs.length - 1] === 'storage' ? segs.slice(0, -1).join('/') : d;
+}
+
+/** 当前数据根（vault 相对路径，无首尾斜杠） */
+export function dataRootOf(): string {
+  return rootOfDataDir(dataDirOf());
+}
+
+/** 数据根下的固定子目录；根在库根时直接返回子目录名 */
+export function rootSubdir(name: string): string {
+  const root = dataRootOf();
+  const sub = String(name || '').replace(/^\/+|\/+$/g, '');
+  return root ? `${root}/${sub}` : sub;
 }
 
 /** 数据根：用户指定目录（默认 `bz-reader/storage`），书架 JSON 与封面都在里面 */

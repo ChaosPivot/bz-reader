@@ -17,6 +17,7 @@ import type { AiSession, AiSessionKind } from '../../data/ai-session';
 import { aiKindLabel } from '../../data/ai-session';
 import { t, type MsgKey } from '../../i18n';
 import { normalizeExportDir, safeName } from '../../data/export';
+import { rootSubdir } from '../../core/plugin-path';
 import { MAG, esc } from './html';
 import { AutoList } from '../../ui/autolist';
 import { HISTORY_BATCH } from '../../ui/list-window';
@@ -222,7 +223,7 @@ export function fmtAgo(when: number, now = Date.now()): string {
  * 由 `resolveBookNote` 认领（书改过名会认回旧文件、同名书会按书 ID 分开），
  * 写完的提示里给的是实际路径。
  */
-export function exportTargets(list: readonly AiSession[], dir = 'bz-reader/notes'): ExportTarget[] {
+export function exportTargets(list: readonly AiSession[], dir = rootSubdir('notes')): ExportTarget[] {
   const base = normalizeExportDir(dir);
   const order: string[] = [];
   const at = new Map<string, ExportTarget>();

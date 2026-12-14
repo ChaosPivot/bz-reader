@@ -27,6 +27,7 @@ import { normalizeFormat } from '../core/tts-local';
 import type { LocalTtsSettings, OnlineTtsSettings } from '../core/tts-engine';
 import { normalizeTtsResume, type TtsResumePoint } from '../core/tts-resume';
 import { DEFAULT_CLIP_SCOPE, normalizeClipScope, type ClipScope } from './clip-epub/scope';
+import { LEGACY_EXPORT_DIR, LEGACY_IMPORT_DIR, rootSubdir } from '../core/plugin-path';
 import type { App } from 'obsidian';
 import {
   AI_PROVIDER_REGISTRY,
@@ -426,6 +427,27 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
 
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
+}
+
+/**
+ * 实际导出目录（2026-12-14）。
+ *
+ * 存的仍是用户可见的目录字符串：`bz-reader/notes` 是旧默认值，视为
+ * 「跟随数据根」；用户手选过别的目录就按他的来（那是明确选择）。
+ * 数据根由 core/plugin-path 的 dataRootOf() 算：默认 `bz-reader`，
+ * 数据目录改到 `BZ数据` 后这里自动变成 `BZ数据/notes`。
+ */
+export function exportDirOf(s: ReaderSettings): string {
+  const raw = String(s.exportDir ?? '').trim();
+  if (!raw || raw === LEGACY_EXPORT_DIR) return rootSubdir('notes');
+  return raw;
+}
+
+/** 实际书籍导入目录：旧默认 `bz-reader/books` 视为跟随数据根 */
+export function importDirOf(s: ReaderSettings): string {
+  const raw = String(s.importDir ?? '').trim();
+  if (!raw || raw === LEGACY_IMPORT_DIR) return rootSubdir('books');
+  return raw;
 }
 
 /**

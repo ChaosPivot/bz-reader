@@ -28,6 +28,8 @@
 import type { App } from 'obsidian';
 import type { KbLink, ReaderBook } from './schema';
 import type { ReaderSettings } from './settings';
+import { exportDirOf } from './settings';
+import { LEGACY_EXPORT_DIR } from '../core/plugin-path';
 import { bookmarksOf, highlightsOf } from './notes';
 import { kbLinkMarkdown } from './kb-link';
 import { wikilinkOf, wikilinkTo } from './wikilink';
@@ -581,7 +583,7 @@ export async function resolveBookNote(
   settings: ReaderSettings,
   dirOverride?: string,
 ): Promise<BookNoteTarget> {
-  const dir = normalizeExportDir(dirOverride ?? settings.exportDir);
+  const dir = normalizeExportDir(dirOverride ?? exportDirOf(settings));
   const adapter = app.vault.adapter;
   const base = safeName(ref.title, t('common.untitled'));
   const cache = cacheFor(adapter);
@@ -637,9 +639,79 @@ export async function resolveBookNote(
     }
   }
 
+  /* 旧布局归并（2026-12-14）：导出目录已经跟数据根走了，但旧
+     `bz-reader/notes` 里还留着这本书的笔记。找到就搬进当前目录——
+     不搬就会在用户眼里变成「导出一次生成两份同名笔记」。
+     只在主导出目录认领；AI 对话子目录（dirOverride）不碰。 */
+  if (ref.id && !dirOverride) {
+    const adopted = await adoptLegacyNote(app, ref, dir, firstFree);
+    if (adopted) {
+      const hit = await describe(adopted);
+      if (hit) {
+        cache.set(key, hit.path);
+        return hit;
+      }
+    }
+  }
+
   const path = firstFree || joinPath(dir, `${base} (${Date.now()}).md`);
   cache.set(key, path);
   return { path, tail: '', exists: false };
+}
+
+/** 旧版固定导出目录：只读认领用，不再往这里写新笔记 */
+const LEGACY_NOTE_DIRS = [LEGACY_EXPORT_DIR];
+
+/**
+ * 把旧导出目录里的同一本书搬进当前目录（2026-12-14）。
+ *
+ * 按 bookId 认，不按文件名：用户改过书名、手动挪过文件都还能找回来。
+ * 目标重名时先试原名，再让位到 `书名 (2).md`；认领失败不报错，走新建。
+ */
+async function adoptLegacyNote(
+  app: App,
+  ref: BookNoteRef,
+  dir: string,
+  preferred: string,
+): Promise<string> {
+  const adapter = app.vault.adapter;
+  for (const legacy of LEGACY_NOTE_DIRS) {
+    if (!legacy || legacy === dir) continue;
+    if (!(await adapter.exists(legacy).catch(() => false))) continue;
+    const found = await scanOwn(app, legacy, ref.id);
+    if (!found) continue;
+
+    const name = found.split('/').pop() || `${safeName(ref.title, t('common.untitled'))}.md`;
+    const stem = name.replace(/\.md$/i, '');
+    let dest = joinPath(dir, name);
+    if (await adapter.exists(dest).catch(() => false)) {
+      dest = preferred && !(await adapter.exists(preferred).catch(() => false)) ? preferred : '';
+      if (!dest) {
+        for (let n = 2; n <= 50; n += 1) {
+          const candidate = joinPath(dir, `${stem} (${n}).md`);
+          if (!(await adapter.exists(candidate).catch(() => false))) {
+            dest = candidate;
+            break;
+          }
+        }
+      }
+      if (!dest) continue;
+    }
+
+    await ensureDir(app, dir);
+    try {
+      const file = app.vault.getAbstractFileByPath?.(found);
+      if (file && app.fileManager?.renameFile) {
+        await app.fileManager.renameFile(file, dest);
+      } else {
+        await adapter.rename(found, dest);
+      }
+      return dest;
+    } catch {
+      /* 搬不动就交给新路径，至少不会再写第二份到旧目录 */
+    }
+  }
+  return '';
 }
 
 /** 空目录 = 库根。直接拼 `${dir}/${name}` 会得到 `/书.md`（绝对路径），写不进去 */
@@ -684,7 +756,7 @@ export async function exportBookNotes(
   const bookmarks = bookmarksOf(book);
   if (!highlights.length && !bookmarks.length) return null;
 
-  const dir = normalizeExportDir(settings.exportDir);
+  const dir = normalizeExportDir(exportDirOf(settings));
   const ref: BookNoteRef = { id: book.id, title: book.meta.title, author: book.meta.author };
   const target = await resolveBookNote(app, ref, settings);
   if (!insideDir(target.path, dir)) throw new Error(`bad export path: ${target.path}`);
@@ -730,7 +802,7 @@ export async function appendBookNote(
 ): Promise<string> {
   const chunk = String(block ?? '').trim();
   if (!chunk) return '';
-  const dir = normalizeExportDir(opts.dir ?? settings.exportDir);
+  const dir = normalizeExportDir(opts.dir ?? exportDirOf(settings));
   const target = await resolveBookNote(app, ref, settings, dir);
   if (!insideDir(target.path, dir)) throw new Error(`bad export path: ${target.path}`);
   await ensureDir(app, dir);

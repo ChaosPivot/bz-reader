@@ -16,10 +16,16 @@
  * ============================================================ */
 import { formatDay, oneLine, safeName, yamlStr } from './export';
 import { highlightsOf } from './notes';
+import { LEGACY_KB_DIR, rootSubdir } from '../core/plugin-path';
 import type { ReaderBook } from './schema';
 
-/** 固定目录：不跟「导出到笔记」的 exportDir 走——那是用户手动导出的地盘 */
-export const KB_SYNC_DIR = 'bz-reader/kb';
+/** 旧版固定目录：2026-12-14 起镜像跟随数据根，这里只作兼容与兜底 */
+export const KB_SYNC_DIR = LEGACY_KB_DIR;
+
+/** 知识库镜像目录：`<数据根>/kb`，默认仍是 `bz-reader/kb` */
+export function kbSyncDirOf(): string {
+  return rootSubdir('kb');
+}
 
 export interface KbNote {
   /** vault 相对路径 */
@@ -28,16 +34,16 @@ export interface KbNote {
 }
 
 /** 镜像文件的落点：书名做文件名，非法字符收干净 */
-export function kbNotePath(book: ReaderBook): string {
+export function kbNotePath(book: ReaderBook, dir = kbSyncDirOf()): string {
   const title = String(book.meta?.title ?? '').trim() || '未命名';
-  return `${KB_SYNC_DIR}/${safeName(title)}.md`;
+  return `${dir}/${safeName(title)}.md`;
 }
 
 /** 同名书的备用落点：书名后跟 bookId 短码，两本《活着》不会互相覆盖 */
-export function kbNotePathAlt(book: ReaderBook): string {
+export function kbNotePathAlt(book: ReaderBook, dir = kbSyncDirOf()): string {
   const title = String(book.meta?.title ?? '').trim() || '未命名';
   const id = String(book.id ?? '').slice(0, 6) || 'x';
-  return `${KB_SYNC_DIR}/${safeName(`${title} (${id})`)}.md`;
+  return `${dir}/${safeName(`${title} (${id})`)}.md`;
 }
 
 interface Item {

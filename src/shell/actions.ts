@@ -250,7 +250,8 @@ import {
   clockOf,
 } from './ai-menu';
 import { aiConversationMarkdown, aiLogIdFor } from '../data/ai-save';
-import { DEFAULT_SETTINGS, aiReady, aiReadyShared } from '../data/settings';
+import { aiReady, aiReadyShared, importDirOf, exportDirOf } from '../data/settings';
+import { rootSubdir } from '../core/plugin-path';
 import { openAiGuide, openReaderAiSettings } from './ai-guide';
 import { copyGroupId } from './group';
 import { collectStats, dayKey } from '../data/stats';
@@ -353,7 +354,7 @@ async function pickAndRelocate(src: ShellSource, book: ReaderBook): Promise<void
     return;
   }
 
-  const folder = importFolderOf(shellSettings().importDir);
+  const folder = importFolderOf(importDirOf(shellSettings()));
   if (folder && !(await src.app.vault.adapter.exists(folder).catch(() => false))) {
     await src.app.vault.adapter.mkdir(folder).catch(() => undefined);
   }
@@ -863,9 +864,9 @@ async function appendAiLog(
   block: string,
   chatId: string,
 ): Promise<void> {
-  /* 库根（'/'）时仍落在默认导出目录下：AI 对话是插件自己的子目录，
+  /* 库根（'/'）时仍落在数据根的 notes 下：AI 对话是插件自己的子目录，
      不该因为导出目录选了根目录就散到库根。 */
-  const base = normalizeExportDir(shellSettings().exportDir) || DEFAULT_SETTINGS.exportDir;
+  const base = normalizeExportDir(exportDirOf(shellSettings())) || rootSubdir('notes');
   const folder = safeName(t('ai.log.dir'), t('common.untitled'));
   const dir = `${base}/${folder}`;
   const ref: BookNoteRef = {
@@ -1524,7 +1525,7 @@ async function doAiExport(): Promise<void> {
     const paths: string[] = [];
     /* 按书分组复用 `exportTargets`（与确认层同一份分组顺序，最近的在前面）；
        路径不用它算——真实落点由 `appendBookNote` 认领决定。 */
-    for (const target of exportTargets(picked)) {
+    for (const target of exportTargets(picked, exportDirOf(shellSettings()))) {
       const group = picked.filter((s) => s.bookId === target.bookId);
       const body = sessionsMarkdown(group);
       if (!body) continue;
@@ -2772,7 +2773,7 @@ export function dispatchAction(
       /* 只挑不输；选到不同目录才问「要不要把已有文件搬过去」 */
       const src = getShellSource();
       if (!src) break;
-      const cur = shellSettings().importDir || DEFAULT_SETTINGS.importDir;
+      const cur = importDirOf(shellSettings());
       void pickFolder(src.app, cur).then((picked) => {
         if (picked === null || picked === cur) return;
         overlay('movedir', { mode: 'import', text: JSON.stringify({ from: cur, to: picked }) });
@@ -2783,7 +2784,7 @@ export function dispatchAction(
       /* 导出目录同理：手打路径错了不报错，笔记会写进别处 */
       const src = getShellSource();
       if (!src) break;
-      const cur = shellSettings().exportDir || DEFAULT_SETTINGS.exportDir;
+      const cur = exportDirOf(shellSettings());
       void pickFolder(src.app, cur).then((picked) => {
         if (picked === null || picked === cur) return;
         if (picked === '/') {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DATA_DIR } from '../src/core/plugin-path';
-import { DEFAULT_SETTINGS } from '../src/data/settings';
+import { DEFAULT_DATA_DIR, rootOfDataDir, rootSubdir, setDataDir } from '../src/core/plugin-path';
+import { DEFAULT_SETTINGS, exportDirOf, importDirOf } from '../src/data/settings';
 import { IMPORT_FOLDER } from '../src/data/importer';
 
 /**
@@ -51,6 +51,54 @@ describe('目录约定：库根只有一个 bz-reader/', () => {
         expect(seg).not.toBe('');
         expect(seg.startsWith('.')).toBe(false);
       }
+    }
+  });
+});
+
+/**
+ * 数据根推导（2026-12-14）：用户把数据目录改到 `BZ数据` 后，books/notes/kb/offline
+ * 都要进 `BZ数据/`，而不是继续散在库根 `bz-reader/`。
+ */
+describe('数据根：数据目录之外的几类目录跟着走', () => {
+  it('默认目录 bz-reader/storage 的根是 bz-reader（老用户路径一字不变）', () => {
+    expect(rootOfDataDir('bz-reader/storage')).toBe('bz-reader');
+    expect(rootOfDataDir(DEFAULT_DATA_DIR)).toBe('bz-reader');
+  });
+
+  it('自定义目录本身就是根', () => {
+    expect(rootOfDataDir('BZ数据')).toBe('BZ数据');
+    expect(rootOfDataDir('资料/BZ数据')).toBe('资料/BZ数据');
+  });
+
+  it('自定义目录里再套 storage 也取父级', () => {
+    expect(rootOfDataDir('BZ数据/storage')).toBe('BZ数据');
+  });
+
+  it('空值/坏值回落默认目录的根', () => {
+    expect(rootOfDataDir('')).toBe('bz-reader');
+    expect(rootOfDataDir('../外面')).toBe('bz-reader');
+  });
+
+  it('导出/导入目录跟数据根，用户手选的目录不动', () => {
+    const mem = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => mem.set(k, v),
+        removeItem: (k: string) => mem.delete(k),
+      },
+    });
+    try {
+      setDataDir('BZ数据');
+      expect(rootSubdir('notes')).toBe('BZ数据/notes');
+      expect(exportDirOf({ ...DEFAULT_SETTINGS, exportDir: 'bz-reader/notes' })).toBe('BZ数据/notes');
+      expect(importDirOf({ ...DEFAULT_SETTINGS, importDir: '' })).toBe('BZ数据/books');
+      // 手选过的目录原样保留，不能被根覆盖
+      expect(exportDirOf({ ...DEFAULT_SETTINGS, exportDir: '我的/书摘' })).toBe('我的/书摘');
+    } finally {
+      setDataDir(DEFAULT_DATA_DIR);
+      delete (globalThis as { localStorage?: unknown }).localStorage;
     }
   });
 });

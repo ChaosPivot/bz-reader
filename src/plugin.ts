@@ -24,7 +24,7 @@ import { hostLanguageCode, resolveLocale, setLocale, t } from './i18n';
 import { syncClipBookEntry } from './data/clip-book-entry';
 import { COMMANDS } from './plugin-commands';
 import { setApp } from './core/app';
-import { setPluginRelDir, dataDirOf, debugLogPath, debugOpenPath, normalizeDataDir, setDataDir, DEFAULT_DATA_DIR, PLUGIN_ID } from './core/plugin-path';
+import { setPluginRelDir, dataDirOf, dataRootOf, rootOfDataDir, rootSubdir, debugLogPath, debugOpenPath, normalizeDataDir, setDataDir, DEFAULT_DATA_DIR, DEFAULT_ROOT, LEGACY_EXPORT_DIR, LEGACY_IMPORT_DIR, LEGACY_KB_DIR, LEGACY_OFFLINE_DIR, PLUGIN_ID } from './core/plugin-path';
 import { debugEnabled, flushDebugLog, installDebugHook, startDebugLog, stopDebugLog } from './data/debug-log';
 import { isMobileEnv, isMobileShell } from './core/mobile';
 import { closeAllModals } from './core/ui/modal';
@@ -41,7 +41,7 @@ import { remapCoverPathsAfterMove } from './data/cover-name';
 import { planMove } from './core/move-plan';
 import { collectDataDirCandidates, pickDataDir } from './core/data-dir-pick';
 import { normalizePrefs, pickPrefs, type ReaderPrefs } from './data/prefs';
-import { normalizeSettings, type ReaderSettings } from './data/settings';
+import { normalizeSettings, exportDirOf, importDirOf, type ReaderSettings } from './data/settings';
 import type { BookFormat, ReaderBook } from './data/schema';
 import { makeBook } from './engine/foliate';
 import type { FoliateBook } from './types/foliate';
@@ -538,6 +538,9 @@ export function createPlugin(cfg: PluginConfig) {
       this.adoptLegacySettings();
       /* 老版本把收藏 / 分组 / 目标存在 localStorage；搬进业务数据一次 */
       this.adoptLegacyLibrary();
+      /* 旧布局归并（2026-12-14）：默认根只清数据目录里的残留；
+         自定义根还要把散在 `bz-reader/notes|books|kb|offline` 的内容收进来。 */
+      await this.syncRootLayout().catch(() => undefined);
 
       this.registerView(VIEW_TYPE_READER, (leaf) => new ReaderView(leaf, this));
       this.registerView(VIEW_TYPE_TOC, (leaf) => new SideView(leaf));
@@ -1291,9 +1294,53 @@ export function createPlugin(cfg: PluginConfig) {
         remapCoverPathsAfterMove(books, to);
         this.store.touch();
 
+        /* 数据目录自己就是根时，books/ 跟着整棵目录被复制过来了；
+           记录还指向旧前缀，这里一并改到新目录。 */
+        this.remapBookPaths(`${from}/books`, `${to}/books`);
+
+        /* 根变了：books/notes/kb/offline 要跟着落到新根的同一层。
+           数据目录是 `<根>/storage` 时，这几类不在数据目录里，而是它的兄弟目录。 */
+        const oldRoot = rootOfDataDir(from);
+        const newRoot = rootOfDataDir(to);
+        const adapter = this.app.vault.adapter;
+        for (const sub of ['books', 'notes', 'kb', 'offline']) {
+          const dst = `${newRoot}/${sub}`;
+          if (await adapter.exists(dst).catch(() => false)) continue;
+          for (const src of [`${to}/${sub}`, `${from}/${sub}`, `${oldRoot}/${sub}`]) {
+            if (src === dst) continue;
+            if (!(await adapter.exists(src).catch(() => false))) continue;
+            const moved = await this.moveVaultFolder(src, dst, sub === 'books' || sub === 'notes');
+            if (moved) {
+              if (sub === 'books') this.remapBookPaths(src, dst);
+              break;
+            }
+          }
+        }
+        /* 设置里指向旧根的路径跟着改；用户手选的无关目录不动 */
+        const remapDir = (p: string): string => {
+          const v = String(p || '');
+          if (v === oldRoot) return newRoot;
+          return v.startsWith(`${oldRoot}/`) ? `${newRoot}${v.slice(oldRoot.length)}` : v;
+        };
+        const dirPatch: Partial<ReaderSettings> = {};
+        const nextExport = remapDir(this.cfg.settings.exportDir);
+        const nextImport = remapDir(this.cfg.settings.importDir);
+        if (nextExport !== this.cfg.settings.exportDir) dirPatch.exportDir = nextExport;
+        if (nextImport !== this.cfg.settings.importDir) dirPatch.importDir = nextImport;
+        if (Object.keys(dirPatch).length) this.setSettings(dirPatch);
+
+        /* 剩下的旧固定目录（notes / kb / offline）也收进新根 */
+        await this.syncRootLayout().catch(() => undefined);
+
         const removed = await removeTree(this.app, from);
         this.cfg.dataDir = to;
         void this.flushCfg();
+        /* 通知 bz：镜像目录跟着数据根换了，重新解析后再补索引 */
+        try {
+          this.app.workspace.trigger('bz-reader:data-dir-changed');
+        } catch {
+          /* 事件总线不在也不影响迁移 */
+        }
         notifyShell();
         const moved = `已迁移 ${res.files} 个文件到「${to}」`;
         return { ok: true, message: removed ? moved : `${moved}（旧目录清理失败，可手动删除「${from}」）` };
@@ -1303,6 +1350,203 @@ export function createPlugin(cfg: PluginConfig) {
         this.cfg.dataDir = from;
         void this.flushCfg();
         return { ok: false, message: `迁移失败：${(e as Error)?.message || '未知错误'}，数据仍在原目录` };
+      }
+    }
+
+    /** 把书籍记录里落在旧目录下的路径改到新目录（只改前缀，文件名不动） */
+    private remapBookPaths(from: string, to: string): void {
+      const src = String(from || '').replace(/\/+$/, '');
+      if (!src || src === to) return;
+      const prefix = `${src}/`;
+      let changed = false;
+      for (const book of this.repo.all()) {
+        const path = String(book.fileRef.vaultPath || '');
+        if (path === src || path.startsWith(prefix)) {
+          book.fileRef.vaultPath = `${to}${path.slice(src.length)}`;
+          changed = true;
+        }
+      }
+      if (changed) this.store.touch();
+    }
+
+    /** 搬库内目录：优先让 Obsidian 自己改（会同步改双链），失败再走原生改名 */
+    private async moveVaultFolder(from: string, to: string, keepLinks: boolean): Promise<boolean> {
+      const adapter = this.app.vault.adapter;
+      if (!from || !to || from === to) return false;
+      if (!(await adapter.exists(from).catch(() => false))) return false;
+      if (await adapter.exists(to).catch(() => false)) return false;
+      const parent = to.split('/').slice(0, -1).join('/');
+      if (parent) await adapter.mkdir(parent).catch(() => undefined);
+      if (keepLinks) {
+        const folder = this.app.vault.getAbstractFileByPath(from);
+        if (folder) {
+          try {
+            await this.app.fileManager.renameFile(folder, to);
+            return true;
+          } catch {
+            /* 落到下面的原生改名 */
+          }
+        }
+      }
+      try {
+        await adapter.rename(from, to);
+        return true;
+      } catch {
+        const folder = this.app.vault.getAbstractFileByPath(from);
+        if (!folder) return false;
+        try {
+          await this.app.fileManager.renameFile(folder, to);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    }
+
+    /** 目标目录已存在时的并目录：只搬目标里没有的文件，重名一律让目标那份留下 */
+    private async mergeVaultFolder(from: string, to: string): Promise<void> {
+      const adapter = this.app.vault.adapter;
+      let listed: { files: string[]; folders: string[] };
+      try {
+        listed = await adapter.list(from);
+      } catch {
+        return;
+      }
+      for (const file of listed.files ?? []) {
+        const name = file.split('/').pop();
+        if (!name) continue;
+        const dest = `${to}/${name}`;
+        if (await adapter.exists(dest).catch(() => false)) {
+          /* 同名文件：笔记内容完全一样就是同一份，删掉旧的；内容不同（或
+             是书这种二进制）就搬进目标目录并加「(old)」，至少不再分散在
+             两个目录里，也不吞掉任何一边。 */
+          try {
+            let same = false;
+            if (name.toLowerCase().endsWith('.md')) {
+              const [a, b] = await Promise.all([adapter.read(file), adapter.read(dest)]);
+              same = a === b;
+            }
+            if (same) {
+              await adapter.remove(file);
+            } else {
+              const dot = name.lastIndexOf('.');
+              const stem = dot > 0 ? name.slice(0, dot) : name;
+              const ext = dot > 0 ? name.slice(dot) : '';
+              for (let n = 1; n <= 10; n += 1) {
+                const alt = `${to}/${stem} (old${n === 1 ? '' : ` ${n}`})${ext}`;
+                if (await adapter.exists(alt).catch(() => false)) continue;
+                const af = this.app.vault.getAbstractFileByPath(file);
+                if (af) await this.app.fileManager.renameFile(af, alt);
+                else await adapter.rename(file, alt);
+                break;
+              }
+            }
+          } catch {
+            /* 读不了 / 搬不动就留着 */
+          }
+          continue;
+        }
+        try {
+          const af = this.app.vault.getAbstractFileByPath(file);
+          if (af) await this.app.fileManager.renameFile(af, dest);
+          else await adapter.rename(file, dest);
+        } catch {
+          /* 单个文件搬不动不影响其余文件，下次启动再试 */
+        }
+      }
+      for (const folder of listed.folders ?? []) {
+        const name = folder.split('/').pop();
+        if (!name) continue;
+        const dest = `${to}/${name}`;
+        await adapter.mkdir(dest).catch(() => undefined);
+        await this.mergeVaultFolder(folder, dest);
+      }
+    }
+
+    /**
+     * 旧布局归并（2026-12-14）。
+     *
+     * 目标形态：数据目录就是唯一根——
+     *   <根>/storage（或用户自定义目录本身）、books/、notes/、kb/、offline/
+     * 默认根 `bz-reader` 时路径与老版本一字不差，只会清掉数据目录里
+     * 多出来的 books/notes（老版本切换目录时留下的）。用户把数据目录改到
+     * 别处（`BZ数据`）时，还留在 `bz-reader/` 下的旧目录一并收进去。
+     *
+     * 三条保守规则：
+     *   1. 目标目录已有内容时逐个文件并入：同名同内容删旧，异内容改名 `(old)` 保留；
+     *   2. notes / books 走 fileManager.renameFile，库内双链跟着改；
+     *   3. 搬 books 后同步重映射书籍记录的 vaultPath（Obsidian 不管插件 JSON）。
+     * 失败不抛：下次启动还会再试，用户也不会因为一次改名失败打不开书架。
+     */
+    private async syncRootLayout(): Promise<void> {
+      const root = dataRootOf();
+      if (!root) return;
+
+      const pairs: Array<{ from: string; to: string; kind: 'notes' | 'books' | 'kb' | 'offline' }> = [];
+      const effExport = exportDirOf(this.cfg.settings);
+      const effImport = importDirOf(this.cfg.settings);
+      /* 数据目录是 `<根>/storage` 时，里面若残留 books/notes/kb/offline
+         （从自定义根切回来、或老版本迁移留下的），挪到根的旁边。
+         目标正好就是用户手选的目录时（from === to）循环里会跳过，不会误动。 */
+      const dataDir = dataDirOf();
+      if (dataDir.endsWith('/storage')) {
+        const target = {
+          notes: effExport,
+          books: effImport,
+          kb: rootSubdir('kb'),
+          offline: rootSubdir('offline'),
+        } as const;
+        for (const sub of ['notes', 'books', 'kb', 'offline'] as const) {
+          pairs.push({ from: `${dataDir}/${sub}`, to: target[sub], kind: sub });
+        }
+      }
+      /* 旧固定目录里的东西一律并到「现在实际在用的目录」：
+         notes 跟导出目录、books 跟导入目录，kb/offline 跟数据根。
+         用户把导出目录手选到 `BZ数据/书摘` 时，旧 `bz-reader/notes`
+         也该并进那里，而不是又造一个 `BZ数据/notes`。 */
+      if (effExport !== LEGACY_EXPORT_DIR) {
+        pairs.push({ from: LEGACY_EXPORT_DIR, to: effExport, kind: 'notes' });
+      }
+      if (effImport !== LEGACY_IMPORT_DIR) {
+        pairs.push({ from: LEGACY_IMPORT_DIR, to: effImport, kind: 'books' });
+      }
+      pairs.push({ from: LEGACY_KB_DIR, to: rootSubdir('kb'), kind: 'kb' });
+      pairs.push({ from: LEGACY_OFFLINE_DIR, to: rootSubdir('offline'), kind: 'offline' });
+
+      for (const p of pairs) {
+        if (p.from === p.to) continue;
+        const hasFrom = await this.app.vault.adapter.exists(p.from).catch(() => false);
+        if (!hasFrom) continue;
+        const moved = await this.moveVaultFolder(p.from, p.to, p.kind === 'notes' || p.kind === 'books');
+        if (moved && p.kind === 'books') this.remapBookPaths(p.from, p.to);
+        /* 目标目录已经在了：不整目录改名，改成逐个文件并进去。
+           典型场景就是用户报的这份——自定义目录里已经导出过一本，
+           旧 `bz-reader/notes` 里还有别的书的笔记。 */
+        if (!moved && (await this.app.vault.adapter.exists(p.to).catch(() => false))) {
+          await this.mergeVaultFolder(p.from, p.to);
+          if (p.kind === 'books') this.remapBookPaths(p.from, p.to);
+        }
+        /* 合并完只剩空壳就把旧目录删掉——用户看到库根还挂着一个空
+           `bz-reader/notes`，仍会以为东西还在两个地方。 */
+        const left = await this.app.vault.adapter.list(p.from).catch(() => null);
+        if (left && !(left.files ?? []).length && !(left.folders ?? []).length) {
+          await this.app.vault.adapter.rmdir(p.from, false).catch(() => undefined);
+        }
+      }
+
+      /* 设置里仍是旧默认值的，改成跟随新根；用户手选过的目录不动 */
+      const patch: Partial<ReaderSettings> = {};
+      if (this.cfg.settings.exportDir === LEGACY_EXPORT_DIR) patch.exportDir = rootSubdir('notes');
+      if (this.cfg.settings.importDir === LEGACY_IMPORT_DIR) patch.importDir = rootSubdir('books');
+      if (Object.keys(patch).length) this.setSettings(patch);
+
+      /* 自定义根时，库根那个 `bz-reader/` 如果被搬空了，连空文件夹一起删——
+         用户看到的「根目录 BZ 自建文件夹」才算真的消失。默认根不能删。 */
+      if (root !== DEFAULT_ROOT) {
+        const leftover = await this.app.vault.adapter.list(DEFAULT_ROOT).catch(() => null);
+        if (leftover && !(leftover.files ?? []).length && !(leftover.folders ?? []).length) {
+          await this.app.vault.adapter.rmdir(DEFAULT_ROOT, false).catch(() => undefined);
+        }
       }
     }
 

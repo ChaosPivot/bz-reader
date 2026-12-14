@@ -24,6 +24,7 @@ import type { BookFormat, ReaderBook } from '../data/schema';
 import { BOOK_FORMATS_LABEL, formatOf, scanVault } from '../data/book-repo';
 import type { BookRepo } from '../data/book-repo';
 import { importFolderOf, pickAndImport } from '../data/importer';
+import { importDirOf } from '../data/settings';
 import { backfillFingerprints, fillBookMetas, readFingerprint } from '../data/book-scan';
 import { shellSettings } from '../shell/source';
 import type { ReaderStore } from '../data/store';
@@ -73,7 +74,7 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
   const { app, repo, store, formats, onDone, onExit } = deps;
   const mobile = Platform.isMobile;
   // 本地文件写进哪个文件夹，由设置页统一决定（「数据 · 书籍导入位置」）
-  const folder = importFolderOf(shellSettings().importDir);
+  const folder = importFolderOf(importDirOf(shellSettings()));
   const folderText = folder || '库根目录';
 
   const root = el('div', 'bzr-imp is-page' + (mobile ? ' is-mobile' : ''));

@@ -94,9 +94,6 @@ interface ChangelogCopy {
   stateDone: string;
   srcBuiltin: string;
   srcGithub: string;
-  emptyRoadmap: string;
-  /** 正文顶部三个入口：路线图 / 功能建议 / 问题反馈 */
-  roadmapTab: string;
   fbBug: string;
   fbFeature: string;
   fbTodo: string;
@@ -167,8 +164,6 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     stateDone: '已完成',
     srcBuiltin: '内置',
     srcGithub: 'GitHub',
-    emptyRoadmap: '路线图暂无条目',
-    roadmapTab: '路线图',
     fbBug: '问题反馈',
     fbFeature: '功能建议',
     fbTodo: '待办',
@@ -230,8 +225,6 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     stateDone: 'Done',
     srcBuiltin: 'Built-in',
     srcGithub: 'GitHub',
-    emptyRoadmap: 'No roadmap items yet',
-    roadmapTab: 'Roadmap',
     fbBug: 'Bugs',
     fbFeature: 'Features',
     fbTodo: 'To do',
@@ -352,8 +345,8 @@ const STAT_ICON_SHIELD =
  * 外壳带描边 + 悬停反馈 + 右侧小箭头，让人一眼看出是能点的。
  */
 const PIN_REWARD = 7;
-const PIN_PRO = 119;
-const PIN_PATRONS = 46;
+const PIN_PRO = 129;
+const PIN_PATRONS = 53;
 function statsHtml(_data: BzrData | null): string {
   const c = copy();
   const reward = PIN_REWARD.toLocaleString();

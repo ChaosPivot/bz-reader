@@ -138,6 +138,29 @@ export interface ResumeStartContext {
   stoppedPageKey: string | null;
 }
 
+/** 是不是停在本章最后一句：那时「续听」只会把最后一句再念一遍 */
+export function atChapterEnd(point: Pick<TtsResumePoint, 'index' | 'total'>): boolean {
+  return point.total > 0 && point.index >= point.total - 1;
+}
+
+/**
+ * 这条记录能不能用于「手动再点朗读」的起播。
+ *
+ * 便宜判断先做：同书、同页、同章、不是章末。全部通过才值得去建整章块；
+ * 真正的锚点对位交给 `resumeStartAnchor` / `resumeAnchorOf`。
+ */
+export function canResumeStart(
+  point: TtsResumePoint | null,
+  chapter: ResumeChapter,
+  ctx: ResumeStartContext,
+): point is TtsResumePoint {
+  if (!point) return false;
+  if (!ctx.stoppedPageKey || ctx.stoppedPageKey !== ctx.pageKey) return false;
+  if (point.bookId !== ctx.bookId) return false;
+  if (atChapterEnd(point)) return false;
+  return sameChapter(point, chapter);
+}
+
 /**
  * 手动再点朗读时从哪起播。
  *
@@ -151,9 +174,6 @@ export function resumeStartAnchor(
   chapter: ResumeChapter,
   ctx: ResumeStartContext,
 ): PageAnchor | null {
-  if (!point) return null;
-  if (!ctx.stoppedPageKey || ctx.stoppedPageKey !== ctx.pageKey) return null;
-  if (point.bookId !== ctx.bookId) return null;
-  if (point.total > 0 && point.index >= point.total - 1) return null;
+  if (!canResumeStart(point, chapter, ctx)) return null;
   return resumeAnchorOf(point, blocks, chapter);
 }

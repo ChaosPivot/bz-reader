@@ -41,10 +41,15 @@ interface VoiceHooks {
   ttsResumePageKey: string | null;
   prefs: { ttsEngine: string };
   speakPage: (...args: unknown[]) => void;
+  setState(state: unknown, result: { history: boolean }): Promise<void>;
   toggleTts(): void;
 }
 
-function makeView(pageKey: string, stoppedPageKey: string | null, engine = 'online'): { view: VoiceHooks; spy: ReturnType<typeof vi.spyOn> } {
+function makeView(
+  pageKey: string,
+  stoppedPageKey: string | null,
+  engine = 'online',
+): { view: VoiceHooks; spy: ReturnType<typeof vi.spyOn>; settings: { ttsResume: TtsResumePoint | null } } {
   const app = makeApp();
   const { view } = makeReaderView(app, 'b1');
   stubHost(view);
@@ -68,7 +73,7 @@ function makeView(pageKey: string, stoppedPageKey: string | null, engine = 'onli
   hooks.ttsResumePageKey = stoppedPageKey;
   hooks.prefs = { ttsEngine: engine };
   const spy = vi.spyOn(hooks, 'speakPage').mockImplementation(() => undefined);
-  return { view: hooks, spy };
+  return { view: hooks, spy, settings };
 }
 
 describe('手动停止后再点朗读', () => {
@@ -86,6 +91,15 @@ describe('手动停止后再点朗读', () => {
 
   it('系统语音没有逐句播放器：不套续听锚点', () => {
     const { view, spy } = makeView('2:3/10', '2:3/10', 'system');
+    view.toggleTts();
+    expect(spy).toHaveBeenCalledWith(expect.any(Number), undefined);
+  });
+
+  it('换一本书后，旧书的停止页不能带进新书', async () => {
+    const { view, spy, settings } = makeView('2:3/10', '2:3/10');
+    await view.setState({ bookId: 'b2' }, { history: false });
+    /* 新书自己有一条旧记录，页码恰好也是 2:3/10；旧视图的停止页必须已作废 */
+    settings.ttsResume = { ...point, bookId: 'b2' };
     view.toggleTts();
     expect(spy).toHaveBeenCalledWith(expect.any(Number), undefined);
   });

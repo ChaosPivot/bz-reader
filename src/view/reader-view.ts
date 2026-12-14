@@ -82,7 +82,7 @@ import { localRequester } from '../data/tts-request';
 import { ttsBarHtml, ttsBarLift, ttsSourceLabel } from './tts-bar';
 import { ocrBarAutoHide, ocrBarHtml, type OcrBarStage } from './ocr-bar';
 import { ttsResumeHtml } from './tts-resume';
-import { resumeAnchorOf, resumeStartAnchor, sameChapter, type TtsResumePoint } from '../core/tts-resume';
+import { atChapterEnd, canResumeStart, resumeAnchorOf, resumeStartAnchor, sameChapter, type TtsResumePoint } from '../core/tts-resume';
 import { ttsProgressHtml, type TtsTaskKind, type TtsTaskState } from './tts-progress';
 import { notify, notifyNow, type NoticeHandle } from '../core/notice';
 import { localeTag, t, type MsgKey } from '../i18n';
@@ -1154,6 +1154,7 @@ export class ReaderView extends ItemView {
 
   async setState(state: unknown, result: { history: boolean }): Promise<void> {
     const s = (state ?? {}) as { bookId?: string; cfi?: string; file?: string; subpath?: string; query?: string };
+    const previousBookId = this.bookId;
     if (typeof s.bookId === 'string') this.bookId = s.bookId;
     else if (typeof s.file === 'string' && s.file) {
       /* 从 `[[书.epub]]` 点进来、或在文件浏览器里双击一本书：Obsidian 给的是
@@ -1163,6 +1164,8 @@ export class ReaderView extends ItemView {
       const book = this.api.repo.byPath(s.file) ?? this.adoptFile(s.file);
       if (book) this.bookId = book.id;
     }
+    /* 换书就作废「停止页」：同一页再点朗读不能接上一本的句子 */
+    if (this.bookId !== previousBookId) this.ttsResumePageKey = null;
     /* 带子路径进来（Live Preview 里点双链）：能解出 CFI 就顺手定位一次，
        解不出就落回上次位置——总比从书开头读起强。 */
     if (typeof s.subpath === 'string' && s.subpath) {
@@ -2742,17 +2745,19 @@ export class ReaderView extends ItemView {
     if (!this.ttsEngineIsNetwork()) return undefined;
     const p = shellSettings().ttsResume;
     if (!p) return undefined;
-    const blocks = this.host.currentChapterBlocks?.() ?? [];
     const chapter = {
       title: this.host.currentChapterTitle?.() ?? '',
       index: this.host.currentChapterIndex,
     };
-    const anchor = resumeStartAnchor(p, blocks, chapter, {
+    const ctx = {
       bookId: this.bookId,
       pageKey: this.host.pageKey,
       stoppedPageKey: this.ttsResumePageKey,
-    });
-    return anchor ?? undefined;
+    };
+    /* 先做便宜判断，不合条件就不必扫整章块 */
+    if (!canResumeStart(p, chapter, ctx)) return undefined;
+    const blocks = this.host.currentChapterBlocks?.() ?? [];
+    return resumeStartAnchor(p, blocks, chapter, ctx) ?? undefined;
   }
 
   private toggleTts(): void {
@@ -3512,7 +3517,7 @@ export class ReaderView extends ItemView {
       index: this.host.currentChapterIndex,
     };
     if (!sameChapter(p, chapter)) return;
-    if (p.total > 0 && p.index >= p.total - 1) return;
+    if (atChapterEnd(p)) return;
     this.showTtsResume(p);
   }
 

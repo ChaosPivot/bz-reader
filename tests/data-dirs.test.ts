@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DATA_DIR, rootOfDataDir, rootSubdir, setDataDir } from '../src/core/plugin-path';
+import { DEFAULT_DATA_DIR, remapPathByMoves, rootOfDataDir, rootSubdir, setDataDir } from '../src/core/plugin-path';
 import { DEFAULT_SETTINGS, exportDirOf, importDirOf } from '../src/data/settings';
 import { IMPORT_FOLDER } from '../src/data/importer';
 
@@ -100,5 +100,25 @@ describe('数据根：数据目录之外的几类目录跟着走', () => {
       setDataDir(DEFAULT_DATA_DIR);
       delete (globalThis as { localStorage?: unknown }).localStorage;
     }
+  });
+});
+
+/**
+ * 并目录时同名书会改名成 `(old)`。若仍按目录前缀改书籍记录，记录会指向
+ * 目标目录里的另一本同名书；必须按「源文件 → 实际落点」精确映射。
+ */
+describe('并目录后的书籍路径：按文件映射，不按目录前缀', () => {
+  it('同名异内容的书改到 (old) 后仍指向自己', () => {
+    const moves = new Map([
+      ['旧/同名书.epub', '新/同名书 (old).epub'],
+      ['旧/另一本.epub', '新/另一本.epub'],
+    ]);
+    expect(remapPathByMoves('旧/同名书.epub', moves)).toBe('新/同名书 (old).epub');
+    expect(remapPathByMoves('旧/另一本.epub', moves)).toBe('新/另一本.epub');
+  });
+
+  it('没搬成的文件保持原路径，不猜新目录里的同名文件', () => {
+    const moves = new Map<string, string>();
+    expect(remapPathByMoves('旧/没搬成.epub', moves)).toBe('旧/没搬成.epub');
   });
 });

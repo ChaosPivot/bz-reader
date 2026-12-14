@@ -158,6 +158,11 @@ export function rootSubdir(name: string): string {
   return root ? `${root}/${sub}` : sub;
 }
 
+/** 并目录后的精确路径改写：只认映射表里的源路径，不做目录前缀猜测 */
+export function remapPathByMoves(path: string, moves: ReadonlyMap<string, string>): string {
+  return moves.get(path) ?? path;
+}
+
 /** 数据根：用户指定目录（默认 `bz-reader/storage`），书架 JSON 与封面都在里面 */
 export function storageDirOf(_app?: App): string {
   return dataDirOf();

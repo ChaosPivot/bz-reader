@@ -24,7 +24,7 @@ import { hostLanguageCode, resolveLocale, setLocale, t } from './i18n';
 import { syncClipBookEntry } from './data/clip-book-entry';
 import { COMMANDS } from './plugin-commands';
 import { setApp } from './core/app';
-import { setPluginRelDir, dataDirOf, dataRootOf, rootOfDataDir, rootSubdir, debugLogPath, debugOpenPath, normalizeDataDir, setDataDir, DEFAULT_DATA_DIR, DEFAULT_ROOT, LEGACY_EXPORT_DIR, LEGACY_IMPORT_DIR, LEGACY_KB_DIR, LEGACY_OFFLINE_DIR, PLUGIN_ID } from './core/plugin-path';
+import { setPluginRelDir, dataDirOf, dataRootOf, rootOfDataDir, rootSubdir, remapPathByMoves, debugLogPath, debugOpenPath, normalizeDataDir, setDataDir, DEFAULT_DATA_DIR, DEFAULT_ROOT, LEGACY_EXPORT_DIR, LEGACY_IMPORT_DIR, LEGACY_KB_DIR, LEGACY_OFFLINE_DIR, PLUGIN_ID } from './core/plugin-path';
 import { debugEnabled, flushDebugLog, installDebugHook, startDebugLog, stopDebugLog } from './data/debug-log';
 import { isMobileEnv, isMobileShell } from './core/mobile';
 import { closeAllModals } from './core/ui/modal';
@@ -1369,6 +1369,21 @@ export function createPlugin(cfg: PluginConfig) {
       if (changed) this.store.touch();
     }
 
+    /** 并目录后按「源文件 → 实际落点」精确改书籍路径，避免同名书串记录 */
+    private remapBookPathsByMap(moves: Map<string, string>): void {
+      if (!moves.size) return;
+      let changed = false;
+      for (const book of this.repo.all()) {
+        const path = String(book.fileRef.vaultPath || '');
+        const dest = remapPathByMoves(path, moves);
+        if (dest !== path) {
+          book.fileRef.vaultPath = dest;
+          changed = true;
+        }
+      }
+      if (changed) this.store.touch();
+    }
+
     /** 搬库内目录：优先让 Obsidian 自己改（会同步改双链），失败再走原生改名 */
     private async moveVaultFolder(from: string, to: string, keepLinks: boolean): Promise<boolean> {
       const adapter = this.app.vault.adapter;
@@ -1403,8 +1418,13 @@ export function createPlugin(cfg: PluginConfig) {
       }
     }
 
-    /** 目标目录已存在时的并目录：只搬目标里没有的文件，重名一律让目标那份留下 */
-    private async mergeVaultFolder(from: string, to: string): Promise<void> {
+    /**
+     * 目标目录已存在时的并目录：只搬目标里没有的文件，重名一律让目标那份留下。
+     * 传入 moves 时记录「源路径 → 实际落点」，供书籍记录精确改路径；不能再按
+     * 目录前缀重映射——同名异内容的书会被改名成 `(old)`，前缀映射会让记录
+     * 指向目标目录里另一本书。
+     */
+    private async mergeVaultFolder(from: string, to: string, moves?: Map<string, string>): Promise<void> {
       const adapter = this.app.vault.adapter;
       let listed: { files: string[]; folders: string[] };
       try {
@@ -1428,6 +1448,7 @@ export function createPlugin(cfg: PluginConfig) {
             }
             if (same) {
               await adapter.remove(file);
+              moves?.set(file, dest);
             } else {
               const dot = name.lastIndexOf('.');
               const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -1438,6 +1459,7 @@ export function createPlugin(cfg: PluginConfig) {
                 const af = this.app.vault.getAbstractFileByPath(file);
                 if (af) await this.app.fileManager.renameFile(af, alt);
                 else await adapter.rename(file, alt);
+                moves?.set(file, alt);
                 break;
               }
             }
@@ -1450,6 +1472,7 @@ export function createPlugin(cfg: PluginConfig) {
           const af = this.app.vault.getAbstractFileByPath(file);
           if (af) await this.app.fileManager.renameFile(af, dest);
           else await adapter.rename(file, dest);
+          moves?.set(file, dest);
         } catch {
           /* 单个文件搬不动不影响其余文件，下次启动再试 */
         }
@@ -1459,7 +1482,7 @@ export function createPlugin(cfg: PluginConfig) {
         if (!name) continue;
         const dest = `${to}/${name}`;
         await adapter.mkdir(dest).catch(() => undefined);
-        await this.mergeVaultFolder(folder, dest);
+        await this.mergeVaultFolder(folder, dest, moves);
       }
     }
 
@@ -1523,8 +1546,9 @@ export function createPlugin(cfg: PluginConfig) {
            典型场景就是用户报的这份——自定义目录里已经导出过一本，
            旧 `bz-reader/notes` 里还有别的书的笔记。 */
         if (!moved && (await this.app.vault.adapter.exists(p.to).catch(() => false))) {
-          await this.mergeVaultFolder(p.from, p.to);
-          if (p.kind === 'books') this.remapBookPaths(p.from, p.to);
+          const moves = p.kind === 'books' ? new Map<string, string>() : undefined;
+          await this.mergeVaultFolder(p.from, p.to, moves);
+          if (moves) this.remapBookPathsByMap(moves);
         }
         /* 合并完只剩空壳就把旧目录删掉——用户看到库根还挂着一个空
            `bz-reader/notes`，仍会以为东西还在两个地方。 */

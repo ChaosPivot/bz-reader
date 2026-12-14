@@ -94,7 +94,7 @@
 <p align="center"><sub>bz Reader 上岛</sub></p>
 
 <p align="center">
-  <img src="https://gitee.com/ntbl/bz-reader/raw/master/docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么">
+  <img src="docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么">
 </p>
 
 ## 安装

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { quoteRefMarkdown } from '../src/shell/render/quote-card';
 
-describe('书摘卡的引用文本（存笔记 / 复制引用共用一份）', () => {
+describe('书摘卡的引用文本（复制引用用）', () => {
   it('一条引文 + 出处，与卡片上看到的一致', () => {
     expect(
       quoteRefMarkdown({ text: '给岁月以文明', title: '三体', author: '刘慈欣', chapter: '第一章' }),

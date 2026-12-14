@@ -53,36 +53,6 @@ export function footnoteCardHtml(text: string): string {
   return `<div class="bzs-fncard"><div class="tx">${esc(text)}</div></div>`;
 }
 
-export interface QuoteCardInput {
-  /** 选中的原文 */
-  text: string;
-  title?: string;
-  author?: string;
-  chapter?: string;
-}
-
-/**
- * ② 书摘：左引文右动作的双栏卡。
- *
- * 右栏是固定 108px 的一条：按钮竖着排，宽度写死，
- * 引文再长也不会把按钮挤成两行。
- */
-export function quoteCardHtml(input: QuoteCardInput): string {
-  const from = [input.title, input.author, input.chapter].filter(Boolean).join(' · ');
-  const md = `「${input.text}」${from ? `\n— ${from}` : ''}`;
-  /* 2026-11-10：书摘图片下放基础版，复制图片对所有人都可见。
-     图片一律带 bz reader 徽章，不再按授权决定这颗按钮出不出现。 */
-  const img = `<button class="bzs-btn" data-act="quotecopyimg">复制图片</button>`;
-  return `<div class="bzs-quote-card">
-    <div class="main"><p class="q">${esc(input.text)}</p><div class="from">${esc(from)}</div></div>
-    <div class="side">
-      <button class="bzs-btn pri" data-act="copytext" data-text="${esc(md)}">复制引用</button>
-      <button class="bzs-btn" data-act="quotesave">存笔记</button>
-      ${img}
-    </div>
-  </div>`;
-}
-
 export interface AiCardInput extends AiFloatState {
   /** 地址、模型、密钥是否都配好了 */
   ready: boolean;

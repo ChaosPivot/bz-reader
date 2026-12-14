@@ -190,7 +190,10 @@ const BASELINE: Record<string, number> = {  'src/core/app.ts': 1,
   'src/shell/domain.ts': 14,
   'src/shell/idea-sheet.ts': 2,
   'src/shell/overlay.ts': 179,
-  'src/shell/reader-cards.ts': 13,
+  /* 2026-12-14 13 → 10：删掉未被引用的旧书摘卡（`reader-cards.ts` 的
+     `quoteCardHtml`，浮层早已改用 `render/quote-card.ts` 那份），
+     顺带带走「复制引用 / 存笔记 / 复制图片」三句中文。 */
+  'src/shell/reader-cards.ts': 10,
   'src/shell/render/html.ts': 12,
   'src/shell/render/quote-card.ts': 2,
   'src/shell/render/search.ts': 17,

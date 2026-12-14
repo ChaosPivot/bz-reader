@@ -4,7 +4,6 @@ import { DEFAULT_SHELL_STATE, getState, setState } from '../src/shell/state';
 import { setShellSource, type ShellSource } from '../src/shell/source';
 import { RT } from '../src/shell/runtime';
 import { DEFAULT_SETTINGS } from '../src/data/settings';
-import { addHighlight } from '../src/data/notes';
 import { FakeAdapter } from './helpers/fake-adapter';
 import { makeApp, makeStore, testBook } from './helpers/plugin-harness';
 
@@ -87,33 +86,25 @@ describe('正文命中跳转（fix/search-body）', () => {
   });
 });
 
-describe('书摘卡「存笔记」（A-10）', () => {
-  it('只把当前这条引文追加进导出笔记，不导出整本', async () => {
+describe('书摘卡「划线」（原存笔记，2026-12-14）', () => {
+  it('点划线只落一条标注，不再写导出文件', () => {
     const book = testBook('b1', '书');
-    (book.meta as { author?: string }).author = '作者';
-    addHighlight(book as never, { text: '当前引文', cfiRange: 'c1', chapterTitle: '第二章' });
-    addHighlight(book as never, { text: '另一条划线', cfiRange: 'c2', chapterTitle: '第二章' });
-
     const adapter = new FakeAdapter();
     installSource({ app: { vault: { adapter } }, books: [book] });
     setState({
       ...DEFAULT_SHELL_STATE,
       bookId: 'b1',
-      overlay: { kind: 'quote', text: '当前引文', chapterTitle: '第二章' },
+      overlay: { kind: 'quote', text: '当前引文', chapterTitle: '第二章', cfiRange: 'c1' },
     });
 
-    dispatchAction('quotesave', el());
+    dispatchAction('quotemark', el());
 
-    await vi.waitFor(() => expect(adapter.files.has('书摘/书.md')).toBe(true));
-    const md = adapter.files.get('书摘/书.md') ?? '';
-    expect(md).toContain('「当前引文」');
-    expect(md).toContain('— 书 · 作者 · 第二章');
-    expect(md).not.toContain('另一条划线');
-    /* 2026-12-09：新建文件也必须带工牌（书 ID + 插件标记）。以前只写一行
-       `# 书名`，导出认不出这份文件，就再生成 `书名 (2).md`——同一本书
-       两份笔记。这里锁的就是那条路不再出现。 */
-    expect(md).toContain('bookId: "b1"');
-    expect(md).toContain('<!-- bz-reader:export -->');
+    const notes = (book as { notes: { highlights: Array<{ text: string; comment?: string }> } }).notes;
+    expect(notes.highlights).toHaveLength(1);
+    expect(notes.highlights[0].text).toBe('当前引文');
+    expect(notes.highlights[0].comment).toBeUndefined();
+    /* 旧的存笔记会把这条追加进「书摘/书.md」；改成划线后一个文件都不写 */
+    expect(adapter.files.size).toBe(0);
   });
 });
 

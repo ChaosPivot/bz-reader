@@ -134,7 +134,7 @@ export const ZH = {
   /* ── 通知：书摘卡 ────────────────────────────────────────── */
   'notice.card.copied': '书摘卡已复制为图片',
   'notice.card.copyFailed': '复制图片失败',
-  'notice.quote.empty': '没有可存的引文',
+  'notice.quote.empty': '没有可划线的文字',
 
   /* ── 通知：书架动作 ──────────────────────────────────────── */
   'notice.fav.on': '已收藏',

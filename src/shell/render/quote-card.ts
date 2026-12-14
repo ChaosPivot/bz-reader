@@ -36,11 +36,10 @@ export interface QuoteRefInput {
 }
 
 /**
- * 「复制引用」与书摘卡「存笔记」共用的纯文本形态。
+ * 「复制引用」用的纯文本形态。
  *
- * 以前两处各拼一份：浮层里的复制按钮写 `「引文」\n— 书名 · 作者 · 章节`，
- * 存笔记直接导出整本书。现在只拼**这一条**，两处引用同一份格式，
- * 用户从剪贴板粘的与落进笔记的不会长得不一样。
+ * 2026-12-14 起书摘卡不再有「存笔记」，这条格式只剩复制引用一个消费点；
+ * 卡片上的字要留进书里，走「划线」进笔记库。
  */
 export function quoteRefMarkdown(input: QuoteRefInput): string {
   const text = String(input.text ?? '').trim();

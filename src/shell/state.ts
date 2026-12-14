@@ -205,6 +205,13 @@ export interface OverlayState {
   text?: string;
   /** 引文出处用的章节名（真实数据里章节是字符串，不是页码） */
   chapterTitle?: string;
+  /**
+   * 引文在书里的定位串（只给书摘卡「划线」用）。
+   *
+   * 浮层开着时选区可能已经被清掉，光靠 RT.sel 补不回来；卡上这条线
+   * 从打开那一刻就记着，点「划线」直接按它落。
+   */
+  cfiRange?: string;
   word?: string;
   mode?: string;
   /** 浮层锚点：文字工具框 / 想法编辑器贴着它弹，坐标是宿主视口坐标 */
@@ -290,6 +297,7 @@ export function overlayKey(o?: OverlayState | null): string {
     o.href ?? '',
     o.word ?? '',
     o.chapterTitle ?? '',
+    o.cfiRange ?? '',
     o.ids?.join(',') ?? '',
     o.menu ? 'menu' : '',
     /* 定住只是同一张卡上多一个状态，但按钮长相要变，所以进渲染键 */

@@ -140,7 +140,7 @@ import { FOLD_OPEN } from './render/settings';
 import { jumpTo, getToc } from '../view/toc-state';
 import { LIB_FILTERS, LIB_SORTS } from './render/study';
 import { copyQuoteCardImage } from './card-image';
-import { quoteRefMarkdown } from './render/quote-card';
+import { markQuoteIn } from './quote-mark';
 import type { OverlayKind, StudyPage } from './state';
 import {
   bumpOverlayRev,
@@ -811,7 +811,10 @@ function currentStatsView(): StatsView {
 }
 
 /**
- * 追加一段进导出目录里这本书的笔记（书摘「存笔记」与 AI「归档」共用）。
+ * 追加一段进导出目录里这本书的笔记（AI「归档」与 AI 会话导出共用）。
+ *
+ * 2026-12-14：书摘卡的「存笔记」已改成划线，不再走这里——它写出去的
+ * 内容在笔记页看不到，和功能名对不上（fb-20261214-qqf-01）。
  *
  * 2026-12-09：路径与认领规则统一收进 `data/export.ts` 的 `appendBookNote`。
  * 以前这里自己拼「目录 + 书名」，既不带书 ID、也不认已有文件：同一本书从
@@ -3750,6 +3753,9 @@ export function dispatchAction(
           text: RT.sel.text,
           bookId: RT.sel.bookId,
           chapterTitle: RT.sel.chapterTitle,
+          /* 定位串跟着卡片一起存：浮层开着时选区可能被别处清掉，
+             点「划线」还得靠它落线（2026-12-14） */
+          cfiRange: RT.sel.cfiRange,
           /* 书摘是贴选区的浮卡（不是居中弹窗），锚点必须带上 */
           anchor: RT.sel.anchor,
         });
@@ -4786,27 +4792,44 @@ export function dispatchAction(
       break;
     }
 
-    /* ── 书摘卡：存笔记 ──
-       只存卡上这一条引文（A-10）。以前这里调 exportBookNotes 把整本书的
-       划线重写进「书摘/书名.md」——点一次「存笔记」等于一次全量导出，
-       用户在别处手改过的内容会被覆盖，也和卡片上看到的「这一条」对不上。 */
-    case 'quotesave': {
-      /* 单条书摘存笔记跟着「导出整本摘录」一起下放基础版（2026-11-22）。 */
-      const app = getShellSource()?.app;
-      const book = currentBook();
+    /* ── 书摘卡：划线 ──
+       2026-12-14（fb-20261214-qqf-01）：以前这里是「存笔记」，只把卡上这条
+       引文追加进导出目录的 Markdown，笔记页与页签数字都看不到——功能写着
+       「笔记」，数据却不在笔记库里。现在改成接进划线体系：同位置已有线就
+       复用，没有就用当前笔落一条，卡片上的字直接变成一条划线。 */
+    case 'quotemark': {
       const overlayState = getState().overlay;
+      const book =
+        liveBooks().find(
+          (b) => b.id === (overlayState?.bookId || RT.sel?.bookId || getState().bookId),
+        ) ?? currentBook();
       const text = (overlayState?.text || RT.sel?.text || '').trim();
-      if (!app || !text) {
+      if (!book || !text) {
         if (!text) notify(t('notice.quote.empty'), 'info');
         break;
       }
-      const md = quoteRefMarkdown({
-        text,
-        title: book?.meta.title,
-        author: book?.meta.author,
-        chapter: overlayState?.chapterTitle || RT.sel?.chapterTitle,
-      });
-      void appendToExport(app, book, md);
+      const res = markQuoteIn(
+        book,
+        {
+          text,
+          cfiRange: overlayState?.cfiRange || RT.sel?.cfiRange,
+          chapterTitle: overlayState?.chapterTitle || RT.sel?.chapterTitle,
+        },
+        getState().pen,
+      );
+      /* 没有定位串：卡上本来就不该出现这颗按钮，真点到了也不造无主划线 */
+      if (!res) break;
+      if (res.created) {
+        getShellSource()?.store.touch();
+        repaint();
+        afterNotesChanged(book);
+        notify(
+          t('notice.mark.created', {
+            color: colorLabel(res.highlight.color ?? DEFAULT_HIGHLIGHT_COLOR),
+          }),
+        );
+      }
+      closeOverlay();
       break;
     }
 

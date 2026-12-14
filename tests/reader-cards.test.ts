@@ -7,7 +7,6 @@ import {
   ideaFullHtml,
   ideaNeedsExpand,
   markBubbleHtml,
-  quoteCardHtml,
 } from '../src/shell/reader-cards';
 
 /**
@@ -35,47 +34,6 @@ describe('footnoteCardHtml · 脚注', () => {
 
   it('注文里的 HTML 被转义', () => {
     expect(footnoteCardHtml('<b>x</b>')).toContain('&lt;b&gt;');
-  });
-});
-
-describe('quoteCardHtml · 书摘', () => {
-  const input = { text: '何我堂堂须眉', title: '红楼梦', author: '曹雪芹', chapter: '第一回' };
-
-  it('左右两栏：引文在 main，动作在 side', () => {
-    const html = quoteCardHtml(input);
-    expect(html).toContain('bzs-quote-card');
-    expect(html).toMatch(/<div class="main">[\s\S]*<div class="side">/);
-    expect(html).toContain('class="q"');
-  });
-
-  it('出处由书名 · 作者 · 章节拼成', () => {
-    expect(quoteCardHtml(input)).toContain('红楼梦 · 曹雪芹 · 第一回');
-  });
-
-  it('右栏三颗：复制引用 / 存笔记 / 复制图片（没有「关闭」）', () => {
-    const html = quoteCardHtml(input);
-    expect(html.match(/<button/g)?.length).toBe(3);
-    expect(html).toContain('复制引用');
-    expect(html).toContain('存笔记');
-    expect(html).toContain('复制图片');
-    expect(html).not.toContain('关闭');
-  });
-
-  /* 2026-11-10：书摘图片下放基础版，不再有「解锁后多一颗」这回事。
-     图片一律带 bz reader 徽章，没解锁的人也看得见这颗按钮。 */
-  it('复制图片不带授权判断，谁都能看见', () => {
-    const html = quoteCardHtml(input);
-    expect(html).toContain('data-act="quotecopyimg"');
-  });
-
-  it('复制引用带上引文与出处，粘进笔记就是一条完整的引用', () => {
-    const html = quoteCardHtml(input);
-    expect(html).toContain('「何我堂堂须眉」');
-    expect(html).toContain('— 红楼梦 · 曹雪芹 · 第一回');
-  });
-
-  it('没有书名时不拼出一串空分隔符', () => {
-    expect(quoteCardHtml({ text: 'x' })).toContain('<div class="from"></div>');
   });
 });
 

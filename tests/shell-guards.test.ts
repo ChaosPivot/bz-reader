@@ -12,6 +12,7 @@ import { DEFAULT_SHELL_STATE, getState, setState } from '../src/shell/state';
 import { setShellSource, type ShellSource } from '../src/shell/source';
 import { RT } from '../src/shell/runtime';
 import { DEFAULT_SETTINGS } from '../src/data/settings';
+import { appendBookNote } from '../src/data/export';
 import { addHighlight } from '../src/data/notes';
 import { writePortrait, type PortraitFile } from '../src/data/portrait';
 import { DEFAULT_DATA_DIR, setDataDir } from '../src/core/plugin-path';
@@ -57,23 +58,20 @@ function installSource(opts: {
 }
 
 async function saveQuoteWithTitle(title: string): Promise<string[]> {
-  const book = testBook('b1', title);
-  addHighlight(book as never, { text: '原文', cfiRange: 'c1', chapterTitle: '第一章' });
   const adapter = new FakeAdapter();
-  installSource({ app: { vault: { adapter } }, books: [book] });
-  setState({
-    ...DEFAULT_SHELL_STATE,
-    bookId: 'b1',
-    overlay: { kind: 'quote', text: '原文', chapterTitle: '第一章' },
-  });
-
-  dispatchAction('quotesave', el());
-
-  await vi.waitFor(() => expect(adapter.files.size).toBe(1));
+  /* 2026-12-14：书摘卡的「存笔记」改成划线，不再写文件；文件名这道闸还剩
+     AI 归档与整本导出两条入口，统一走 appendBookNote——用同一个函数测，
+     规则才不会因为入口消失而失去覆盖。 */
+  await appendBookNote(
+    makeApp({ adapter }) as never,
+    { id: 'b1', title },
+    { ...DEFAULT_SETTINGS, exportDir: '书摘' },
+    '「原文」\n— 第一章',
+  );
   return [...adapter.files.keys()];
 }
 
-describe('存笔记的导出文件名（C1）', () => {
+describe('写笔记文件的文件名（C1）', () => {
   it('书名是 Windows 保留名时不直接拿来当文件名', async () => {
     const keys = await saveQuoteWithTitle('CON');
 

@@ -54,6 +54,7 @@ import { centeredModal, isCenterClass, isDrawerClass, scrimClasses } from './ren
 import { confirmCardHtml } from './render/confirm-card';
 import { bindConfirmGate } from '../core/ui/confirm';
 import { cardTemplateChipsHtml, quoteCardHtml, quoteRefMarkdown } from './render/quote-card';
+import { canMarkQuote } from './quote-mark';
 import { searchDeskHtml, searchResultsHtml } from './render/search';
 import { kickBodySearch, searchQueryKey, stopBodySearch } from './search-run';
 import { noteSemanticInput } from './search-semantic';
@@ -602,6 +603,7 @@ function overlayQuote(
   chapterTitle?: string,
   template?: string,
   markId?: string,
+  cfiRange?: string,
 ): string {
   const book = bookById(bookId ?? getState().bookId);
   const t = text || RT.sel?.text || '';
@@ -625,7 +627,7 @@ function overlayQuote(
     })}
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
       <button class="bzs-btn pri" data-act="copytext" data-text="${esc(quoteMd)}">复制引用</button>
-      <button class="bzs-btn" data-act="quotesave">存笔记</button>
+      ${canMarkQuote(markId, cfiRange) ? '<button class="bzs-btn" data-act="quotemark">划线</button>' : ''}
       <button class="bzs-btn" data-act="quotecopyimg">复制图片</button>
     </div>`;
   /* 从划线打开时带 markId：工具条走 hl*，删除/复制都有据可依；
@@ -1981,7 +1983,7 @@ export function overlayHtml(): string {
     case 'guide':
       return overlayGuide();
     case 'quote':
-      return overlayQuote(o.text, o.bookId, o.chapterTitle, o.mode, o.markId);
+      return overlayQuote(o.text, o.bookId, o.chapterTitle, o.mode, o.markId, o.cfiRange);
     case 'idea':
       return overlayIdea(o.markId, o.bookId);
     case 'ideaall':

@@ -656,6 +656,7 @@ describe('设置页 · 单列折叠顺序', () => {
       'AI 助手',
       'bz',
       'bz review',
+      'bz home',
       '授权',
       '阅读页图标',
       '快捷键',
@@ -1055,6 +1056,7 @@ describe('设置页 · 2026-11-17 重排', () => {
       'ai',
       'bz',
       'review',
+      'home',
       'lic',
       'header',
       'keys',
@@ -1128,15 +1130,15 @@ describe('设置页 · 2026-11-17 重排', () => {
     expect(src).toContain('还没填服务地址');
   });
 
-  it('没装时四张卡：bz 状态卡、剪藏本、AI 知识库、bz review 状态卡', () => {
+  it('没装时六张卡：bz 状态卡、剪藏本、AI 知识库、bz review 状态卡、bz home 状态卡与灵动岛', () => {
     const src = out();
-    expect((src.match(/class="bzs-cap[ "]/g) ?? []).length).toBe(4);
+    expect((src.match(/class="bzs-cap[ "]/g) ?? []).length).toBe(6);
     expect(src).toContain('bzs-capchip');
     /* 状态徽章是词，不是句子：长句单独一行（渲染成卡片里的 <p>） */
     expect(groupOf(src, 'bz')).toMatch(/<p>[^<]+<\/p>/);
   });
 
-  it('都启用后五张卡：bz、剪藏本、AI 知识库、bz review、内嵌复习', () => {
+  it('都启用后七张卡：bz、剪藏本、AI 知识库、bz review、内嵌复习、bz home、灵动岛', () => {
     const src = viewSettings({
       prefs: DEFAULT_PREFS,
       settings: DEFAULT_SETTINGS,
@@ -1145,11 +1147,13 @@ describe('设置页 · 2026-11-17 重排', () => {
       version: '1.0.0',
       bz: { state: 'enabled', ok: true, version: '1.44.6', model: '', entry: true, notes: true },
       review: { state: 'enabled', embed: true },
+      home: { state: 'enabled', version: '0.2.1', island: true },
     });
-    expect((src.match(/class="bzs-cap[ "]/g) ?? []).length).toBe(5);
+    expect((src.match(/class="bzs-cap[ "]/g) ?? []).length).toBe(7);
     expect(groupOf(src, 'bz')).toContain('剪藏本');
     expect(groupOf(src, 'bz')).toContain('AI 知识库');
     expect(groupOf(src, 'bz review')).toContain('书架内显示复习');
+    expect(groupOf(src, 'bz home')).toContain('data-act="homeisland"');
   });
 
   it('阅读页图标 16 行改双列容器', () => {
@@ -1202,7 +1206,7 @@ describe('设置页 · 插件组三态', () => {
     const next = src.indexOf('<h3>', start + 1);
     return src.slice(start, next < 0 ? undefined : next);
   }
-  const pluginHtml = (bz: State, review: State, embed = false): string =>
+  const pluginHtml = (bz: State, review: State, embed = false, home: State = 'missing', island = false): string =>
     viewSettings({
       prefs: DEFAULT_PREFS,
       settings: DEFAULT_SETTINGS,
@@ -1211,6 +1215,7 @@ describe('设置页 · 插件组三态', () => {
       version: '1.0.0',
       bz: { state: bz, ok: bz === 'enabled', version: '1.44.6', model: '', entry: true, notes: true },
       review: { state: review, embed },
+      home: { state: home, version: '0.2.1', island },
     });
 
   it('bz 未安装：徽章「未安装」+「去 GitHub 下载」，不给启用', () => {
@@ -1325,6 +1330,90 @@ describe('设置页 · 插件组三态', () => {
       const src = pluginHtml('missing', state, embed);
       expect(src, `${state}/${embed}`).not.toContain('data-k="embedReview"');
     }
+  });
+});
+
+/**
+ * 「bz home」组（2026-12-14）：排在 bz review 下面。
+ *
+ * 三种状态与 bz review 同一套：没装给市场 + GitHub，装了没启用给启用，
+ * 启用后只留状态、版本号与教程。功能卡讲灵动岛，只有已启用且版本支持
+ * 打开设置时才给按钮。
+ */
+describe('设置页 · bz home 组', () => {
+  type State = 'enabled' | 'disabled' | 'missing';
+  function groupOf(src: string, title: string): string {
+    const start = src.indexOf(`>${title}</h3>`);
+    expect(start, title).toBeGreaterThan(-1);
+    const next = src.indexOf('<h3>', start + 1);
+    return src.slice(start, next < 0 ? undefined : next);
+  }
+  const render = (home: State, island = false): string =>
+    viewSettings({
+      prefs: DEFAULT_PREFS,
+      settings: DEFAULT_SETTINGS,
+      pen: 'amber',
+      hotkeys: [],
+      version: '1.0.0',
+      bz: { state: 'missing', ok: false, version: '', model: '', entry: false, notes: false },
+      review: { state: 'missing', embed: false },
+      home: { state: home, version: '0.2.1', island },
+    });
+
+  it('未安装：市场与 GitHub 两颗入口，不给启用', () => {
+    const home = groupOf(render('missing'), 'bz home');
+    expect(home).toContain('data-act="homemarket"');
+    expect(home).toContain('data-act="homegithub"');
+    expect(home).not.toContain('data-act="homeenable"');
+    expect(home).toContain('data-act="hometut"');
+  });
+
+  it('已安装未启用：写明未启用 + 启用按钮，不再给安装', () => {
+    const home = groupOf(render('disabled'), 'bz home');
+    expect(home).toContain('已安装 · 未启用');
+    expect(home).toContain('data-act="homeenable"');
+    expect(home).not.toContain('data-act="homemarket"');
+    expect(home).not.toContain('data-act="homegithub"');
+  });
+
+  it('已启用：不再出现安装 / 启用按钮，版本号看得见', () => {
+    const home = groupOf(render('enabled'), 'bz home');
+    expect(home).toContain('已启用');
+    expect(home).toContain('v0.2.1');
+    expect(home).not.toContain('data-act="homeenable"');
+    expect(home).not.toContain('data-act="homemarket"');
+    expect(home).not.toContain('data-act="homegithub"');
+  });
+
+  it('已启用且支持打开设置：功能卡给「打开上岛设置」', () => {
+    const home = groupOf(render('enabled', true), 'bz home');
+    expect(home).toContain('data-act="homeisland"');
+    expect(home).not.toContain('data-act="homejump"');
+  });
+
+  it('已启用但版本不支持：不摆点了没反应的按钮', () => {
+    const home = groupOf(render('enabled', false), 'bz home');
+    expect(home).not.toContain('data-act="homeisland"');
+  });
+
+  it('没启用时功能卡灰着可点，点回本组顶部', () => {
+    for (const state of ['missing', 'disabled'] as const) {
+      const home = groupOf(render(state), 'bz home');
+      expect(home, state).toContain('data-act="homejump"');
+      expect(home, state).not.toContain('data-act="homeisland"');
+    }
+  });
+
+  it('bz home 组紧挨在 bz review 下面，授权上面', () => {
+    const src = render('missing');
+    const reviewAt = src.indexOf('<h3>bz review</h3>');
+    const homeAt = src.indexOf('<h3>bz home</h3>');
+    const licAt = src.indexOf('<h3>授权</h3>');
+    expect(reviewAt).toBeGreaterThan(-1);
+    expect(homeAt).toBeGreaterThan(reviewAt);
+    expect(licAt).toBeGreaterThan(homeAt);
+    expect(src).toContain('id="bz-set-home"');
+    expect(src).toContain('data-act="setfold" data-k="home"');
   });
 });
 

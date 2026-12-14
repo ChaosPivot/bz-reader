@@ -1033,6 +1033,7 @@ export const ZH = {
   'settings.grp.manga': '漫画',
   'settings.grp.bz': 'bz',
   'settings.grp.review': 'bz review',
+  'settings.grp.home': 'bz home',
   'settings.grp.plugins': '插件',
 
   /* ── 设置页：折叠组（2026-12-02） ───────────────────────────
@@ -1437,6 +1438,20 @@ export const ZH = {
   'settings.plugin.review.enabledDone': 'bz review 已启用',
   'settings.plugin.review.enableFailed': '没能启用 bz review：到「第三方插件」里手动打开。',
   'settings.plugin.review.tut': '看教程',
+  'settings.plugin.home.desc': '把正在读的书、进度和今日目标放上灵动岛，也能把笔记、文件和命令收进一页可停靠的面板。',
+  'settings.plugin.home.enabled': '已启用',
+  'settings.plugin.home.disabled': '已安装 · 未启用',
+    'settings.plugin.home.market': '去市场下载',
+  'settings.plugin.home.github': '去 GitHub 下载',
+  'settings.plugin.home.enable': '启用',
+  'settings.plugin.home.enabledDone': 'bz home 已启用',
+  'settings.plugin.home.enableFailed': '没能启用 bz home：到「第三方插件」里手动打开。',
+  'settings.plugin.home.tut': '看教程',
+  'settings.home.island': '灵动岛',
+  'settings.home.island.hint': '读书时岛上会显示正在读的书、进度和今日目标；显示哪些内容在 bz home 的灵动岛设置里调。',
+  'settings.home.island.open': '打开上岛设置',
+  'settings.home.island.failed': '没能打开 bz home 的设置：到 bz home 自己的设置页里调。',
+  'settings.home.needInstall': '先在上面的卡片里把 bz home 装好并启用。',
   /* 能力卡上的三条卖点（2026-11-17）：卡片位置有限，只能是词，不是句子 */
   'settings.plugin.tag.box': '知识盒',
   'settings.plugin.tag.brain': '第二大脑',
@@ -1445,6 +1460,9 @@ export const ZH = {
   'settings.plugin.tag.cards': 'AI 制卡',
   'settings.plugin.tag.srs': '抗遗忘',
   'settings.plugin.tag.less': '少复习',
+  'settings.plugin.tag.island': '灵动岛',
+  'settings.plugin.tag.statuscard': '状态卡',
+  'settings.plugin.tag.reading': '读书上岛',
   /* 能力卡状态徽章：bz / 插件两张卡共用，别各写一套 */
   'settings.cap.on': '已开启',
   'settings.cap.missing': '未安装',

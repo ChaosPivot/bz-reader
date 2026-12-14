@@ -54,6 +54,7 @@ import { togglePicked } from './note-picker';
 import { addMarkToReview, addSelectionToReview, openBookReviewAdd } from './review-add';
 import { openReviewSettings } from './review-settings';
 import { REVIEW_PLUGIN_ID, findReviewApi, markCardKey, reviewEmbedReady } from '../data/review-bridge';
+import { HOME_PLUGIN_ID, openHomeIslandSettings } from '../data/home-bridge';
 import { enableInstalledPlugin } from '../data/plugin-enable';
 import { markReviewPlanned } from './review-marks';
 import { openPluginMarket, watchPluginAppear } from '../core/plugin-market';
@@ -174,7 +175,7 @@ import { currentSearchSurface, kickSemanticSearch, resetSemanticSearch } from '.
 import { BZ_PLUGIN_ID, bzClipbookUsed, bzEmbedder, bzNotesReady, openBzClipbook, openBzPreview, probeBz, openBzEntry, type BzEntryKind, type BzEmbedder } from '../data/bz-bridge';
 import { isMobileEnv, isMobileShell } from '../core/mobile';
 import { SHELF_TAP_ATTR, SHELF_TAP_BOOK_ATTR, bindShelfTap } from './shelf-tap';
-import { AI_CHAT_TUTORIAL_URL, AI_TUTORIAL_URL, BZ_DOWNLOAD_MIRROR, BZ_DOWNLOAD_URL, BZ_INSTALL_TUTORIAL_URL, CLIP_TUTORIAL_URL, MANGA_TUTORIAL_URL, PDF_TUTORIAL_URL, REVIEW_DOWNLOAD_URL, REVIEW_DOWNLOAD_MIRROR, REVIEW_TUTORIAL_URL, TTS_TUTORIAL_URL, videoTutorialUrl, openDownloadWithFallback } from '../core/links';
+import { AI_CHAT_TUTORIAL_URL, AI_TUTORIAL_URL, BZ_DOWNLOAD_MIRROR, BZ_DOWNLOAD_URL, BZ_INSTALL_TUTORIAL_URL, CLIP_TUTORIAL_URL, HOME_DOWNLOAD_MIRROR, HOME_DOWNLOAD_URL, HOME_TUTORIAL_URL, MANGA_TUTORIAL_URL, PDF_TUTORIAL_URL, REVIEW_DOWNLOAD_URL, REVIEW_DOWNLOAD_MIRROR, REVIEW_TUTORIAL_URL, TTS_TUTORIAL_URL, videoTutorialUrl, openDownloadWithFallback } from '../core/links';
 import { portraitBlock, type PortraitBlockReason } from '../data/portrait-gate';
 import { portraitBuilder, type PortraitBuildDeps } from '../data/portrait-build';
 import { forgetPortrait, setPortrait } from './portrait-cache';
@@ -699,11 +700,15 @@ let shelfOpenedAt = 0;
  * 画的，不会自己变。留着这一个句柄，重复点按钮先撤旧的，别叠出几条轮询。
  */
 let reviewMarketWatch: (() => void) | null = null;
+/** bz home 的市场监听：与 review 同一套，重复点先撤旧的 */
+let homeMarketWatch: (() => void) | null = null;
 
 /** 插件卸载 / 视图关闭时撤掉轮询：两分钟的空转定时器不该留在进程里 */
 export function stopMarketWatch(): void {
   reviewMarketWatch?.();
   reviewMarketWatch = null;
+  homeMarketWatch?.();
+  homeMarketWatch = null;
 }
 
 /**
@@ -4345,6 +4350,63 @@ export function dispatchAction(
       /* 市场里搜不到时的手动兜底：打开 release 页，用户自己下三件套 */
       void openDownloadWithFallback(REVIEW_DOWNLOAD_URL, REVIEW_DOWNLOAD_MIRROR);
       break;
+    case 'homemarket': {
+      /* 去市场下载 bz home（2026-12-14）：与 bz review 同一套出口，
+         装完关掉市场模态回到设置页，认到 bz-home 就重绘一次。 */
+      const src = getShellSource();
+      if (!src?.app) break;
+      openPluginMarket(src.app, 'bz home');
+      homeMarketWatch?.();
+      homeMarketWatch = watchPluginAppear(src.app, HOME_PLUGIN_ID, () => {
+        homeMarketWatch = null;
+        rerender();
+      });
+      break;
+    }
+    case 'homeenable': {
+      /* 已经装好、只是没启用：只让宿主加载并写进启用名单，不碰磁盘 */
+      const src = getShellSource();
+      if (!src?.app) break;
+      const btn = el.closest<HTMLButtonElement>('button');
+      if (btn?.disabled) break;
+      if (btn) btn.disabled = true;
+      void enableInstalledPlugin(src.app, HOME_PLUGIN_ID).then((ok) => {
+        if (ok) {
+          notify(t('settings.plugin.home.enabledDone'));
+          rerender();
+        } else notify(t('settings.plugin.home.enableFailed'), 'error');
+      }).finally(() => {
+        if (btn) btn.disabled = false;
+      });
+      break;
+    }
+    case 'homegithub':
+      /* 市场里搜不到时的手动兜底：打开 release 页 */
+      void openDownloadWithFallback(HOME_DOWNLOAD_URL, HOME_DOWNLOAD_MIRROR);
+      break;
+    case 'hometut':
+      /* 教程与 bz home 自己的关于页共用同一支 B 站视频 */
+      openExternalUrl(HOME_TUTORIAL_URL);
+      break;
+    case 'homeisland': {
+      /* 直通 bz home 的灵动岛设置；面板没开时由桥接层先叫起来。
+         老版本没有这个出口时不画按钮，真走到这里也只说一句人话，不抛错。 */
+      const src = getShellSource();
+      if (!src?.app) break;
+      const failed = (): void => {
+        notify(t('settings.home.island.failed'), 'error');
+      };
+      if (!openHomeIslandSettings(src.app, failed)) failed();
+      break;
+    }
+    case 'homejump': {
+      /* 没装 / 没启用时点功能卡：滚回本组顶部的状态卡（与 bzjump 同一套） */
+      const page = el.closest('.bzs-set-page');
+      const grp = page?.querySelector<HTMLElement>('#bz-set-home');
+      if (grp) scrollSettingsGroupTo(grp);
+      notify(t('settings.home.needInstall'), 'info');
+      break;
+    }
     case 'ptpause':
       portraitBuilder().pause();
       break;

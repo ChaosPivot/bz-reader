@@ -50,6 +50,7 @@ import {
 } from '../../data/ai-providers';
 import { can, entitlement, tierText } from '../../data/entitlement';
 import { currentQqGroupNumber } from '../../data/bzr-data';
+import type { HomeInstallState } from '../../data/home-bridge';
 import { revokedCheckedAt, revokedLastFailure } from '../../data/revoked';
 import { dataDirOf } from '../../core/plugin-path';
 import { isMobileShell } from '../../core/mobile';
@@ -92,6 +93,11 @@ export interface SettingsView {
    * 现探一次、不缓存：装完重进设置页就能看到新状态。
    */
   review?: { state: 'enabled' | 'disabled' | 'missing'; embed: boolean };
+  /**
+   * bz home 的安装状态（2026-12-14）：设置页「bz home」组据它画三态。
+   * `version` 只在启用后显示；`island` = 支不支持「打开上岛设置」。
+   */
+  home?: { state: HomeInstallState; version: string; island: boolean };
   /** 当前这本书的离线音频（烤进书库的包）：null = 还没识别到 */
   offline?: { chapters: number; mb: number } | null;
   /**
@@ -208,6 +214,7 @@ const FOLD_ICON: Record<string, Parameters<typeof ico>[0]> = {
   ai: 'ai',
   bz: 'shelf',
   review: 'review',
+  home: 'home',
   lic: 'seal',
   header: 'list',
   keys: 'board',
@@ -1396,9 +1403,10 @@ export function viewSettings(v: SettingsView): string {
       )}</span></button>
     </div>`
       : '';
-  /* 两个组各自「状态卡 + 功能」：
+  /* 三个组各自「状态卡 + 功能」：
      · 「bz」组 = bz 状态卡 + 剪藏本 + AI 知识库；
-     · 「bz review」组 = bz review 状态卡 + 书架内显示复习。
+     · 「bz review」组 = bz review 状态卡 + 书架内显示复习；
+     · 「bz home」组 = bz home 状态卡 + 灵动岛。
      下载入口就在功能旁边，不再有单独的「插件」组。 */
   const bzGrp = grp('bz', t('settings.grp.bz'), `${bzCard}${bzNote}${clipCard}${kbCard}`, {
     summary: bzOk
@@ -1419,6 +1427,56 @@ export function viewSettings(v: SettingsView): string {
           : t('settings.cap.missing'),
     },
   );
+
+  /* 「bz home」组（2026-12-14）：排在 bz review 下面。
+     状态卡负责装 / 启用；「灵动岛」功能卡讲能干什么，并直通上岛设置。
+     没启用时功能卡灰着、整卡可点回本组顶部（与 bz 组的剪藏本同一套）。 */
+  const homeState: HomeInstallState = v.home?.state ?? 'missing';
+  const homeOn = homeState === 'enabled';
+  const homeVersion = homeOn ? v.home?.version || '' : '';
+  const homeBadge = homeOn
+    ? chip(t('settings.plugin.home.enabled'), true)
+    : homeState === 'disabled'
+      ? chip(t('settings.plugin.home.disabled'))
+      : chip(t('settings.cap.missing'));
+  const homeAction = homeOn
+    ? ''
+    : homeState === 'disabled'
+      ? `<button class="bzs-btn sm pri" data-act="homeenable">${t('settings.plugin.home.enable')}</button>`
+      : `<button class="bzs-btn sm pri" data-act="homemarket">${t('settings.plugin.home.market')}</button>` +
+        `<button class="bzs-btn sm" data-act="homegithub">${t('settings.plugin.home.github')}</button>`;
+  const homeVersionTag = homeVersion ? `<span class="bzs-tag">v${esc(homeVersion)}</span>` : '';
+  const homeCard = `<div class="bzs-cap${homeOn ? ' is-on' : ''}">
+      <span class="bzs-capico${homeOn ? '' : ' is-muted'}">${ico('home')}</span>
+      <div class="bzs-capmain">
+        <div class="bzs-cap-t"><b>bz home</b>${homeBadge}</div>
+        <p>${t('settings.plugin.home.desc')}</p>
+        <div class="bzs-captags"><span class="bzs-tag">${t('settings.plugin.tag.island')}</span><span class="bzs-tag">${t(
+          'settings.plugin.tag.statuscard',
+        )}</span><span class="bzs-tag">${t('settings.plugin.tag.reading')}</span>${homeVersionTag}</div>
+        <div class="bzs-capfoot">${homeAction}${tutBtn('hometut', 'settings.plugin.home.tut')}</div>
+      </div>
+    </div>`;
+  const islandReady = homeOn && v.home?.island === true;
+  const islandCard = `<div class="bzs-cap${homeOn ? ' is-on' : ''}"${homeOn ? '' : ' data-act="homejump"'}>
+      <span class="bzs-capico${homeOn ? '' : ' is-muted'}">${ico('monitor')}</span>
+      <div class="bzs-capmain">
+        <div class="bzs-cap-t"><b>${t('settings.home.island')}</b></div>
+        <p>${t('settings.home.island.hint')}</p>
+        ${
+          islandReady
+            ? `<div class="bzs-capfoot"><button class="bzs-btn sm pri" data-act="homeisland">${t('settings.home.island.open')}</button></div>`
+            : ''
+        }
+      </div>
+    </div>`;
+  const homeGrp = grp('home', t('settings.grp.home'), `${homeCard}${islandCard}`, {
+    summary: homeOn
+      ? t('settings.plugin.home.enabled')
+      : homeState === 'disabled'
+        ? t('settings.plugin.home.disabled')
+        : t('settings.cap.missing'),
+  });
 
   /* 激活之后这组变成「凭证」：码只读，日常不让人误改。
      但**必须留一个换码入口**——先用群里的 7 天试用，再买正式版，
@@ -1523,7 +1581,7 @@ export function viewSettings(v: SettingsView): string {
      交代「叫什么、现在是什么值、有几项」，点开才铺内容；组与组之间只隔
      8px，一屏能扫完所有组名。
      顺序沿用原型 v4：本机怎么显示 → 读什么格式 → 接什么服务 → 页尾杂项。 */
-  const folds = `${languageGrp}${layoutGrp}${lookGrp}${einkGrp}${marksGrp}${dataGrp}${pdfGrp}${manga}${ttsGrp}${aiGrp}${bzGrp}${reviewGrp}${licGrp}${headerGrp}${keysGrp}`;
+  const folds = `${languageGrp}${layoutGrp}${lookGrp}${einkGrp}${marksGrp}${dataGrp}${pdfGrp}${manga}${ttsGrp}${aiGrp}${bzGrp}${reviewGrp}${homeGrp}${licGrp}${headerGrp}${keysGrp}`;
 
   return `<div class="bzs-set-page">${aboutBar(v.version || '', paid, ent.patron, ent.name)}<div class="bzs-set-folds">${folds}</div></div>`;
 }

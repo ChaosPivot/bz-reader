@@ -117,6 +117,17 @@ export const REVIEW_DOWNLOAD_MIRROR =
   'https://gitee.com/ntbl/bz-review/releases/latest';
 
 /**
+ * bz home 的下载地址与教程（2026-12-14）。
+ *
+ * bz home 也在官方插件市场里；GitHub 主线路、码云备份给市场里搜不到的人。
+ * 教程与 bz home 自己的关于页共用同一支 B 站视频（地址取自 bz home 项目，
+ * 不另外记一份，换视频时只改那里）。
+ */
+export const HOME_DOWNLOAD_URL = 'https://github.com/yeshimei/bz-home/releases/latest';
+export const HOME_DOWNLOAD_MIRROR = 'https://gitee.com/ntbl/bz-home/releases/latest';
+export const HOME_TUTORIAL_URL = 'https://www.bilibili.com/video/BV1wkC4zrE7Z';
+
+/**
  * PDF 组的教程（2026-11-17）：占位，等专门讲 PDF 那期。
  * 空串时按钮只弹一句「教程整理中」。**不要**拿推荐向总览顶上——
  * 那条讲的是整体介绍，点进去找不到翻页 / 批注 / 扫描页识别怎么配。

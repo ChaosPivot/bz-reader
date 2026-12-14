@@ -19,6 +19,7 @@ import { filterBooksByScope } from '../ui/cross-search-scope';
 import type { ShellState } from './state';
 import { getShellSource, shellPrefs, shellSettings } from './source';
 import { bzSnapshot } from '../data/bz-bridge';
+import { homeSnapshot } from '../data/home-bridge';
 import { findReviewApi, reviewEmbedReady, reviewInstallState } from '../data/review-bridge';
 import { attachLibraryAuto, viewLibrary, type StudyCounts } from './render/study';
 import { viewSearch } from './render/search';
@@ -311,6 +312,9 @@ export function buildShelfPage(state: ShellState, books: ReaderBook[], compact: 
             state: reviewInstallState(app),
             embed: reviewEmbedReady(app ? findReviewApi(app) : null),
           },
+          /* bz home 的三态：现探，装完 / 启用后重进设置页就能看到新状态。
+             island = 支不支持「打开上岛设置」，老版本没有这一项。 */
+          home: homeSnapshot(app),
           /* 离线音频的状态（2026-11-14 从朗读浮层搬过来）：浮层没了，
              这一项得在设置页仍看得见。
              整本预生成 2026-11-17 从设置页撤掉：浮条上已有那颗按钮，设置里

@@ -350,6 +350,12 @@
   <img src="docs/images/en/read-mobile-dark.webp" width="288" alt="Reader on mobile, dark">
 </p>
 
+<p align="center"><sub>bz Reader on the island</sub></p>
+
+<p align="center">
+  <img src="docs/images/reader-island-en.jpg" width="720" alt="bz Reader on the island: today's goal, this week, three books open, reading cover, listen from the island, whole-book audio, scan and OCR, a book finished, select to ask, quote, long-read nudge, tonight's picks">
+</p>
+
 ### Installation
 
 Install from the community directory (visible once the initial review passes):

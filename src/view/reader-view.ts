@@ -82,7 +82,7 @@ import { localRequester } from '../data/tts-request';
 import { ttsBarHtml, ttsBarLift, ttsSourceLabel } from './tts-bar';
 import { ocrBarAutoHide, ocrBarHtml, type OcrBarStage } from './ocr-bar';
 import { ttsResumeHtml } from './tts-resume';
-import { resumeAnchorOf, sameChapter, type TtsResumePoint } from '../core/tts-resume';
+import { resumeAnchorOf, resumeStartAnchor, sameChapter, type TtsResumePoint } from '../core/tts-resume';
 import { ttsProgressHtml, type TtsTaskKind, type TtsTaskState } from './tts-progress';
 import { notify, notifyNow, type NoticeHandle } from '../core/notice';
 import { localeTag, t, type MsgKey } from '../i18n';
@@ -542,6 +542,14 @@ export class ReaderView extends ItemView {
   private ttsBarEl: HTMLElement | null = null;
   /** 续听浮窗（2026-11-15）：和朗读条同一个位置，停下之后出现 */
   private ttsResumeEl: HTMLElement | null = null;
+  /**
+   * 停止那一刻的 pageKey（2026-12-14）。
+   *
+   * 只用于「手动停止 → 再点朗读」：同页才接上次那一句。用户翻走之后
+   * 再点朗读，要的是从眼前这一页开始，不是被拽回旧位置。重开书 / 换视图
+   * 后为 null，交给「继续听」浮窗那条老路。
+   */
+  private ttsResumePageKey: string | null = null;
   /** 轮到这一章时，离线包对不上正文、已经回退实时合成 */
   private ttsPackStale = false;
   /**
@@ -2724,6 +2732,29 @@ export class ReaderView extends ItemView {
     return this.host.exportChapters(opts ?? {});
   }
 
+  /**
+   * 手动再点朗读时从哪起播（2026-12-14）。
+   *
+   * 系统语音是整页念，没有逐句定位；其余引擎在「同书、同章、同页停下」
+   * 时用续听锚点，任何一条不满足都返回 undefined，让 speakPage 走页首。
+   */
+  private resumeAnchorForPlay(): PageAnchor | undefined {
+    if (!this.ttsEngineIsNetwork()) return undefined;
+    const p = shellSettings().ttsResume;
+    if (!p) return undefined;
+    const blocks = this.host.currentChapterBlocks?.() ?? [];
+    const chapter = {
+      title: this.host.currentChapterTitle?.() ?? '',
+      index: this.host.currentChapterIndex,
+    };
+    const anchor = resumeStartAnchor(p, blocks, chapter, {
+      bookId: this.bookId,
+      pageKey: this.host.pageKey,
+      stoppedPageKey: this.ttsResumePageKey,
+    });
+    return anchor ?? undefined;
+  }
+
   private toggleTts(): void {
     /* 「准备中」也算开着：再点一下是取消，不是又排一遍队（2026-11-15）。
        以前这里只看 speaking，而 speaking 要等播放器建好才为 true——中间
@@ -2748,7 +2779,7 @@ export class ReaderView extends ItemView {
       this.showTtsBar();
       this.syncToolState();
     }
-    this.speakPage(token);
+    this.speakPage(token, this.resumeAnchorForPlay());
   }
 
   /**
@@ -3460,6 +3491,7 @@ export class ReaderView extends ItemView {
       updatedAt: Date.now(),
     };
     getShellSource()?.setSettings({ ttsResume: point });
+    this.ttsResumePageKey = this.host.pageKey;
     return point;
   }
 

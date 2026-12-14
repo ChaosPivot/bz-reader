@@ -91,7 +91,11 @@
   <img src="docs/images/sidebar-desktop-light.png" alt="阅读侧栏的五个页签并排：目录、书签、划线（按章分卷，带想法与双向链接）、引用（按章分组列出引用它的笔记）、AI 全书问答（答案附逐条依据）">
 </p>
 
+<p align="center"><sub>bz Reader 上岛</sub></p>
 
+<p align="center">
+  <img src="https://gitee.com/ntbl/bz-reader/raw/master/docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么">
+</p>
 
 ## 安装
 

@@ -27,5 +27,26 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     restoreMocks: true,
+    // 覆盖率跑法会多起一层 V8 采集；全库扫描类用例（no-hardcoded-zh）在满载时
+    // 会顶到 20s 默认上限。放宽到 40s，避免门禁因机器负载偶发超时。
+    testTimeout: 40000,
+    // 440 个测试文件默认会各起一个 worker；覆盖率模式下并发峰值会把
+    // 机器顶到 fork 失败（ChildProcess.emit / 63 errors）。压到 8 路，
+    // 让门禁在本地稳定跑完。
+    maxWorkers: 8,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      reporter: ['text-summary', 'json-summary', 'text'],
+      reportsDirectory: 'coverage',
+      thresholds: {
+        lines: 52.8,
+        statements: 51.5,
+        functions: 55.8,
+        branches: 50.2,
+        'src/core/file-pick.ts': { lines: 100, statements: 100, functions: 100, branches: 100 },
+        'src/data/tts-request.ts': { lines: 100, statements: 100, functions: 100, branches: 100 },
+      },
+    },
   },
 });

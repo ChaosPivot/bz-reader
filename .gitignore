@@ -34,3 +34,6 @@ docs/manga-features.html
 /server/
 # 授权服务交接文档含管理令牌与服务器信息，只放 bz-private
 /MIGRATION-*.md
+
+coverage/
+

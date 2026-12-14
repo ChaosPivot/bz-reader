@@ -174,17 +174,6 @@ describe('用户反馈：两组、两态、坏条目', () => {
     expect(items.map((i) => i.source).sort()).toEqual(['bili-comment', 'bili-dm']);
   });
 
-  it('反馈来源不再设限：小红书与自定义渠道都收，显示名保留', () => {
-    const d = withFeedback([{ key: 'feature', items: [
-      { id: 'xhs', source: 'xhs-comment', summary: 's1', title: 't1', desc: '', href: '', submittedAt: '2026-12-10' },
-      { id: 'dy', source: 'douyin-comment', sourceLabel: '抖音评论区', summary: 's2', title: 't2', desc: '', href: '', submittedAt: '2026-12-10' },
-      { id: 'bad', source: 'XHS comment', summary: 's3', title: 't3', desc: '', href: '', submittedAt: '2026-12-10' },
-    ] }])!;
-    const items = d.feedback!.find((g) => g.key === 'feature')!.items;
-    expect(items.map((i) => i.id).sort()).toEqual(['dy', 'xhs']);
-    expect(items.find((i) => i.id === 'dy')!.sourceLabel).toBe('抖音评论区');
-  });
-
   it('self 只认字面 true：字符串 / 缺省一律当没有（远端数据不可信）', () => {
     const d = withFeedback([{ key: 'feature', items: [
       { id: 's1', source: 'qq-group', summary: 's', title: 't', desc: '', href: '', submittedAt: '2026-12-04', doneAt: '', state: 'accepted', self: true },
@@ -206,7 +195,7 @@ describe('用户反馈：两组、两态、坏条目', () => {
   it('坏条目逐条丢掉；坏 href 置空而不是丢整条', () => {
     const d = withFeedback([{ key: 'bug', items: [
       { source: 'qq-group', summary: 's', title: 't', submittedAt: '2026-11-18' },
-      { id: 'x', source: 'Weibo 评论', summary: 's', title: 't', submittedAt: '2026-11-18' },
+      { id: 'x', source: 'weibo', summary: 's', title: 't', submittedAt: '2026-11-18' },
       { id: 'y', source: 'qq-friend', summary: 's', title: 't', submittedAt: '2026/11/18' },
       { id: 'z', source: 'qq-channel', summary: '', title: 't', submittedAt: '2026-11-18' },
       { id: 'ok', source: 'qq-group', summary: 's', title: 't', submittedAt: '2026-11-18', href: 'https://evil.example.com/' },

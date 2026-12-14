@@ -121,7 +121,6 @@ interface ChangelogCopy {
   fbSrcQqFriend: string;
   fbSrcBili: string;
   fbSrcBiliComment: string;
-  fbSrcXhsComment: string;
   /** 入口行 / 标题里的条数，如「3 条」 */
   fbCount: (n: number) => string;
 }
@@ -187,7 +186,6 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     fbSrcQqFriend: 'QQ 好友',
     fbSrcBili: 'B 站私信',
     fbSrcBiliComment: 'B 站评论区',
-    fbSrcXhsComment: '小红书评论区',
     fbCount: (n) => `${n} 条`,
   },
   en: {
@@ -246,7 +244,6 @@ const COPY: Record<'zh' | 'en', ChangelogCopy> = {
     fbSrcQqFriend: 'QQ friend',
     fbSrcBili: 'Bilibili DM',
     fbSrcBiliComment: 'Bilibili comment',
-    fbSrcXhsComment: 'Xiaohongshu comments',
     fbCount: (n) => `${n} item${n === 1 ? '' : 's'}`,
   },
 } as const;

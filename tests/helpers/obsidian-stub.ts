@@ -77,6 +77,7 @@ type StubEl = {
   empty(): void;
   addClass(...c: string[]): void;
   removeClass(...c: string[]): void;
+  toggleClass(c: string, on?: boolean): void;
   createDiv(opts?: unknown): StubEl;
   createEl(tag?: string, opts?: unknown): StubEl;
   append(...els: unknown[]): void;
@@ -120,6 +121,11 @@ function stubEl(): StubEl {
     },
     addClass: (...c: string[]) => c.forEach((x) => classes.add(x)),
     removeClass: (...c: string[]) => c.forEach((x) => classes.delete(x)),
+    toggleClass: (c: string, on?: boolean) => {
+      const next = on ?? !classes.has(c);
+      if (next) classes.add(c);
+      else classes.delete(c);
+    },
     createDiv: () => el.appendChild(stubEl()) as StubEl,
     createEl: () => el.appendChild(stubEl()) as StubEl,
     append: (...els: unknown[]) => void el.children.push(...els),
@@ -299,8 +305,39 @@ export class PluginSettingTab {
 
 /** actions/reader-view 只 `new Menu()` + 链式调用；不给真实菜单 */
 export class Menu {
+  title = '';
+  icon = '';
+  checked = false;
+  disabled = false;
+  clickHandler: (() => void) | null = null;
+
   addItem(fn: (item: Menu) => void): this {
     fn(this);
+    return this;
+  }
+
+  setTitle(title: string): this {
+    this.title = title;
+    return this;
+  }
+
+  setIcon(icon: string): this {
+    this.icon = icon;
+    return this;
+  }
+
+  setChecked(v: boolean): this {
+    this.checked = v;
+    return this;
+  }
+
+  setDisabled(v: boolean): this {
+    this.disabled = v;
+    return this;
+  }
+
+  onClick(fn: () => void): this {
+    this.clickHandler = fn;
     return this;
   }
 
@@ -314,6 +351,10 @@ export class Menu {
 }
 
 export function setIcon(): void {
+  /* noop */
+}
+
+export function setTooltip(): void {
   /* noop */
 }
 
@@ -352,4 +393,15 @@ export class FuzzySuggestModal {
 
 export class TFolder {
   path = '';
+  constructor(path = '') { this.path = path; }
+}
+
+export class TFile {
+  path = '';
+  extension = '';
+  stat = { size: 0, mtime: 0 };
+  constructor(path = '') {
+    this.path = path;
+    this.extension = path.split('.').pop() ?? '';
+  }
 }

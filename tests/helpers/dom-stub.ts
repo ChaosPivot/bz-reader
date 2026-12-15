@@ -29,6 +29,7 @@ type FakeEl = {
   empty(): void;
   appendChild(el: FakeEl): FakeEl;
   append(...els: FakeEl[]): void;
+  prepend(...els: FakeEl[]): void;
   /** setHtml 走 replaceChildren(fragment)：桩里把片段的子节点搬进容器 */
   replaceChildren(...nodes: FakeEl[]): void;
   remove(): void;
@@ -37,10 +38,22 @@ type FakeEl = {
   querySelectorAll(): FakeEl[];
   contains(): boolean;
   focus(): void;
+  /** 输入框聚焦后常跟一次全选（跳转条 / 起名框） */
+  select(): void;
   /** 最近的祖先（只认 .class 与 tag）：宿主设置交接找 .modal-container 用 */
   closest(selector: string): FakeEl | null;
   /** Obsidian 的 Element.find：桩里深度查第一个命中的后代 */
   find(selector: string): FakeEl | null;
+  /** Obsidian 的 Element.findAll：深度收集全部命中 */
+  findAll(selector: string): FakeEl[];
+  /** Obsidian 的元素工厂（侧栏 / 设置页大量使用） */
+  createEl(tag: string, o?: string | { cls?: string; text?: string }): FakeEl;
+  createDiv(o?: string | { cls?: string; text?: string }): FakeEl;
+  createSpan(o?: string | { cls?: string; text?: string }): FakeEl;
+  addClass(...c: string[]): void;
+  removeClass(...c: string[]): void;
+  toggleClass(c: string, on?: boolean): void;
+  setText(v: string): void;
   /** 是否真的挂在 body 下：宿主 Modal 有没有离场靠它判断 */
   readonly isConnected: boolean;
   /** 最小点击：只触发 addEventListener('click') 登记的处理器 */
@@ -53,8 +66,17 @@ type FakeEl = {
 /** closest 只支持 .class / tag 两种写法；测试桩不追求选择器完整 */
 function matchesFake(el: FakeEl, selector: string): boolean {
   if (!selector) return false;
-  if (selector.startsWith('.')) return el.classList.contains(selector.slice(1));
-  return el.tagName === selector.toUpperCase();
+  const node = el as unknown as {
+    classList?: { contains(c: string): boolean };
+    className?: string;
+    getAttribute?: (k: string) => string | null;
+    tagName?: string;
+  };
+  const classes = String(node.className ?? node.getAttribute?.('class') ?? '').split(/\s+/);
+  if (selector.startsWith('.')) {
+    return node.classList ? node.classList.contains(selector.slice(1)) : classes.includes(selector.slice(1));
+  }
+  return (node.tagName ?? '').toUpperCase() === selector.toUpperCase();
 }
 
 /** 深度查第一个命中（find 的实现；匹配规则同 closest） */
@@ -65,6 +87,16 @@ function findFake(root: FakeEl, selector: string): FakeEl | null {
     if (deep) return deep;
   }
   return null;
+}
+
+/** 深度收集全部命中（Obsidian 的 findAll） */
+function findAllFake(root: FakeEl, selector: string): FakeEl[] {
+  const out: FakeEl[] = [];
+  for (const child of root.children) {
+    if (matchesFake(child, selector)) out.push(child);
+    out.push(...findAllFake(child, selector));
+  }
+  return out;
 }
 
 function makeEl(tagName = 'div'): FakeEl {
@@ -131,6 +163,12 @@ function makeEl(tagName = 'div'): FakeEl {
         el.children.push(child);
       }
     },
+    prepend: (...els) => {
+      for (const child of [...els].reverse()) {
+        child.parent = el;
+        el.children.unshift(child);
+      }
+    },
     replaceChildren: (...nodes) => {
       el.children = [];
       for (const node of nodes) {
@@ -151,6 +189,7 @@ function makeEl(tagName = 'div'): FakeEl {
     querySelectorAll: () => [],
     contains: () => false,
     focus: () => undefined,
+    select: () => undefined,
     closest: (selector) => {
       let cur: FakeEl | null = el;
       while (cur) {
@@ -166,6 +205,29 @@ function makeEl(tagName = 'div'): FakeEl {
       return cur.tagName === 'BODY';
     },
     find: (selector) => findFake(el, selector),
+    findAll: (selector) => findAllFake(el, selector),
+    createEl: (tag, o) => {
+      const child = makeEl(tag);
+      if (typeof o === 'string') child.className = o;
+      else if (o) {
+        if (o.cls) child.className = o.cls;
+        if (o.text != null) child.textContent = o.text;
+      }
+      el.appendChild(child);
+      return child;
+    },
+    createDiv: (o) => el.createEl('div', o),
+    createSpan: (o) => el.createEl('span', o),
+    addClass: (...c) => c.forEach((x) => classes.add(x)),
+    removeClass: (...c) => c.forEach((x) => classes.delete(x)),
+    toggleClass: (c, on) => {
+      const next = on ?? !classes.has(c);
+      if (next) classes.add(c);
+      else classes.delete(c);
+    },
+    setText: (v) => {
+      el.textContent = v;
+    },
     click: () => {
       for (const fn of listeners.click ?? []) fn();
     },
@@ -609,6 +671,7 @@ export function installDomStub(): () => void {
     createDocumentFragment: () => makeEl('fragment'),
     importNode: (node: unknown) => node,
     querySelector: () => null,
+    querySelectorAll: () => [],
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     getSelection: () => null,

@@ -745,9 +745,12 @@
    媒体查询没有「是不是触摸」这个维度。
    ═══════════════════════════════════════════════════════════ */
 
-/* 安全区：iPhone 的刘海与 Home 指示条会吃掉底部 34px */
+/* 书架头栏是宿主 leaf header 下的常规流式元素：宿主移动端已按
+   --safe-area-inset-top 把视图推到刘海/灵动岛下方，这里不能再叠一遍
+   env 顶部安全区，否则顶部留白被算两遍，导航与页签行之间多出一截空白。
+   只保留正常的 12px 呼吸边，不读 env(top)。 */
 .bzs-shell.is-mobile .bzs-stuhead {
-  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  padding-top: 12px;
 }
 
 /* 真机上 hover 会在点击后「粘住」：封面一直悬停浮起、

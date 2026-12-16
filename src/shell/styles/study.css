@@ -3915,6 +3915,36 @@
   padding: 0;
 }
 
+/* 整页拖入反馈（问题2）：拖文件进页面时整页铺一层淡底 + 居中提示，
+   松开或拖离即撤销。不抢指针事件，不挡下面的列表操作。 */
+.bzr-imp.is-page.is-dropping {
+  position: relative;
+}
+.bzr-imp.is-page.is-dropping::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border: 2px dashed var(--copper, var(--interactive-accent, #9a7434));
+  border-radius: var(--r-card, 16px);
+  background: var(--copper-soft, rgba(154, 116, 52, 0.12));
+  pointer-events: none;
+  z-index: 30;
+}
+.bzr-imp-drop {
+  display: none;
+}
+.bzr-imp.is-page.is-dropping .bzr-imp-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--copper, var(--interactive-accent, #9a7434));
+  font-size: var(--fs-mini, 13px);
+  pointer-events: none;
+}
+
 .bzr-imp.is-page .bzr-imp-b {
   display: block;
   padding: 0;

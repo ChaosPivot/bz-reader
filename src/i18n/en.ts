@@ -2257,4 +2257,6 @@ export const EN: Record<MsgKey, string> = {
   'settings.plugin.tag.island': 'Dynamic Island',
   'settings.plugin.tag.statuscard': 'Status card',
   'settings.plugin.tag.reading': 'Reading on the island',
+  'notice.import.unsupported': '[TODO] notice.import.unsupported',
+  'notice.import.dropHint': '[TODO] notice.import.dropHint',
 };

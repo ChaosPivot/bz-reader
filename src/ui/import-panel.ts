@@ -23,7 +23,8 @@ import { Platform, setIcon, type App } from 'obsidian';
 import type { BookFormat, ReaderBook } from '../data/schema';
 import { BOOK_FORMATS_LABEL, formatOf, scanVault } from '../data/book-repo';
 import type { BookRepo } from '../data/book-repo';
-import { importFolderOf, pickAndImport } from '../data/importer';
+import { importDetailed, importFolderOf, pickAndImport, pickImportableFiles } from '../data/importer';
+import type { ImportResult } from '../data/importer';
 import { importDirOf } from '../data/settings';
 import { backfillFingerprints, fillBookMetas, readFingerprint } from '../data/book-scan';
 import { shellSettings } from '../shell/source';
@@ -92,6 +93,8 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
   tools.append(filterInput, selectAll);
 
   const hint = el('div', 'bzr-imp-hint', '');
+  /** 整页拖入反馈：拖文件进页面时居中显示，松开即隐藏（问题2） */
+  const hintDrop = el('div', 'bzr-imp-drop', t('notice.import.dropHint'));
   const listWrap = el('div', 'bzr-imp-list');
   /**
    * 已在书架的书：列表下方的折叠条，默认收起。
@@ -120,7 +123,7 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
     el('div', 'bzr-imp-sec', '从本地文件导入'),
     grab,
   );
-  root.append(bodyBox, foot);
+  root.append(bodyBox, foot, hintDrop);
   host.appendChild(root);
 
   let keyword = '';
@@ -168,6 +171,37 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
     store.touch();
     await store.flush();
     return { added: books.length, skipped, revived };
+  }
+
+  /**
+   * 写进库里的文件当场读书目、登记书架并回填通知。
+   * 按钮选择与整页拖放两条入口共用这一段，避免两套查重 / 回填逻辑分叉。
+   */
+  async function registerImported(results: ImportResult[]): Promise<void> {
+    const books: ReaderBook[] = [];
+    let skipped = 0;
+    let revived = 0;
+    for (const r of results) {
+      const fmt = formatOf(r.path);
+      if (!fmt) continue;
+      const { book, created, pathChanged, revived: cameBack } = repo.ensure(
+        r.path,
+        fmt,
+        r.size,
+        r.fingerprint ?? undefined,
+      );
+      if (pathChanged && !app.vault.getAbstractFileByPath(book.fileRef.vaultPath)) repo.relocate(book, r.path);
+      if (created) books.push(book);
+      else if (cameBack) revived += 1;
+      else skipped += 1;
+    }
+    await fillBookMetas(app, books);
+    store.touch();
+    const fresh = books.length;
+    if (fresh) notify(t('notice.import.written', { n: fresh, folder: folderText }), 'success');
+    if (revived) notify(t('notice.book.revived', { n: revived }), 'success');
+    if (skipped) notify(t('notice.import.skipped', { n: skipped }), 'info');
+    onDone?.();
   }
 
   function load(): void {
@@ -367,32 +401,8 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
         /* 传 repo：写盘前先按内容指纹查重，同一份文件不会写出第二份副本 */
         const results = await pickAndImport(app, formats, folder, repo);
         if (results && results.length) {
-          /* 写进库里的文件同样当场读书目：不然新导入的书在书架上还是佚名 */
           grabBtn.textContent = '正在读取书目…';
-          const books: ReaderBook[] = [];
-          let skipped = 0;
-          let revived = 0;
-          for (const r of results) {
-            const fmt = formatOf(r.path);
-            if (!fmt) continue;
-            const { book, created, pathChanged, revived: cameBack } = repo.ensure(
-              r.path,
-              fmt,
-              r.size,
-              r.fingerprint ?? undefined,
-            );
-            if (pathChanged && !app.vault.getAbstractFileByPath(book.fileRef.vaultPath)) repo.relocate(book, r.path);
-            if (created) books.push(book);
-            else if (cameBack) revived += 1;
-            else skipped += 1;
-          }
-          await fillBookMetas(app, books);
-          store.touch();
-          const fresh = books.length;
-          if (fresh) notify(t('notice.import.written', { n: fresh, folder: folderText }), 'success');
-          if (revived) notify(t('notice.book.revived', { n: revived }), 'success');
-          if (skipped) notify(t('notice.import.skipped', { n: skipped }), 'info');
-          onDone?.();
+          await registerImported(results);
           load();
           render();
         }
@@ -405,6 +415,48 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
       }
     })();
   });
+
+  /* ── 整页拖入：页面任意位置都能拖文件进来（问题2） ─────────── */
+  function onDragOver(e: DragEvent): void {
+    if (busy) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    root.classList.add('is-dropping');
+  }
+  function onDragLeave(e: DragEvent): void {
+    const target = e.relatedTarget as Node | null;
+    if (target && root.contains(target)) return;
+    root.classList.remove('is-dropping');
+  }
+  function onDrop(e: DragEvent): void {
+    e.preventDefault();
+    root.classList.remove('is-dropping');
+    if (busy) return;
+    const files = pickImportableFiles(Array.from(e.dataTransfer?.files ?? []), formats);
+    if (!files.length) {
+      notify(t('notice.import.unsupported'), 'info');
+      return;
+    }
+    busy = true;
+    void (async () => {
+      try {
+        await backfillFingerprints(app, repo.all());
+        const results = await importDetailed(app, files, formats, folder, repo);
+        if (results.length) {
+          await registerImported(results);
+          load();
+          render();
+        }
+      } catch (e) {
+        notify(t('notice.import.error', { why: (e as Error)?.message || t('common.unknownError') }), 'error');
+      } finally {
+        busy = false;
+      }
+    })();
+  }
+  root.addEventListener('dragover', onDragOver);
+  root.addEventListener('dragleave', onDragLeave);
+  root.addEventListener('drop', onDrop);
 
   load();
   render();

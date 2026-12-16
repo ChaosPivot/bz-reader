@@ -2244,4 +2244,6 @@ export const ZH_TW: Record<MsgKey, string> = {
   'settings.plugin.tag.island': '靈動島',
   'settings.plugin.tag.statuscard': '狀態卡',
   'settings.plugin.tag.reading': '讀書上島',
+  'notice.import.unsupported': '[TODO] notice.import.unsupported',
+  'notice.import.dropHint': '[TODO] notice.import.dropHint',
 };

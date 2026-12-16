@@ -2247,4 +2247,6 @@ export const JA: Record<MsgKey, string> = {
   'settings.plugin.tag.island': 'ダイナミックアイランド',
   'settings.plugin.tag.statuscard': 'ステータスカード',
   'settings.plugin.tag.reading': '読書中アイランド',
+  'notice.import.unsupported': '[TODO] notice.import.unsupported',
+  'notice.import.dropHint': '[TODO] notice.import.dropHint',
 };

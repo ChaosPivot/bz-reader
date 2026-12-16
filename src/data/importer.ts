@@ -9,7 +9,8 @@ import type { App } from 'obsidian';
 import { notify } from '../core/notice';
 import { rootSubdir } from '../core/plugin-path';
 import { t } from '../i18n';
-import type { BookRepo } from './book-repo';
+import { formatOf, type BookRepo } from './book-repo';
+import type { BookFormat } from './schema';
 import { fingerprintOf } from './fingerprint';
 
 /**
@@ -55,6 +56,18 @@ export async function uniquePath(app: App, folder: string, name: string): Promis
     n += 1;
   }
   return candidate;
+}
+
+/**
+ * 拖入文件里筛出插件支持格式的文件（保持原顺序，忽略不支持格式）。
+ * 纯函数：不碰 DOM、不读文件内容，供整页拖放入口复用。
+ */
+export function pickImportableFiles(files: readonly File[], formats: readonly BookFormat[]): File[] {
+  const accepted = new Set(formats);
+  return files.filter((f) => {
+    const fmt = formatOf(f.name);
+    return fmt !== null && accepted.has(fmt);
+  });
 }
 
 export interface ImportResult {

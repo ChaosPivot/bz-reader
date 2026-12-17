@@ -2360,7 +2360,7 @@ export const ZH = {
   'island.card.ocrPage': '正在认第 {n} 页',
   'island.card.remainPages': '剩余 {n} 页',
   'island.books.sub': '最近打开',
-  'island.selection.sub': '第 {chapter} 章',
+  'island.selection.sub': '{chapter}',
   'island.task.pct': '已完成 {pct}%',
   'island.task.done': '已完成',
   'island.task.left': '剩余',

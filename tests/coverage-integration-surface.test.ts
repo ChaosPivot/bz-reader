@@ -12,6 +12,7 @@ vi.mock('../src/view/reader-view', () => ({ VIEW_TYPE_READER: 'bz-reader-view' }
 let localeCb: (() => void) | null = null;
 
 import { ReaderSurface } from '../src/integration/surface';
+import { ZH } from '../src/i18n/zh';
 
 const DEFAULT_ISLAND = {
   open: true, resume: true, title: true, chapterName: true, progress: true, today: true,
@@ -104,6 +105,14 @@ describe('BSP 状态卡', () => {
 
     surface.selection('  一段 选中的文字  ', '第一章');
     expect(h.post.mock.calls.some((c) => (c[0] as { card?: { key: string } }).card?.key === 'selection')).toBe(true);
+    /* 章节名本身已带「第…章」：副标题不能再套一层模板，真机 2026-12-17 显示成「第 第一章 章」 */
+    const selCard = h.post.mock.calls
+      .map((c) => (c[0] as { card?: { key: string; blocks?: Array<{ type: string; sub?: string }> } }).card)
+      .filter((card): card is { key: string; blocks?: Array<{ type: string; sub?: string }> } => card?.key === 'selection')
+      .pop();
+    expect(selCard?.blocks?.[0]?.sub).toBe('island.selection.sub:{"chapter":"第一章"}');
+    /* 中文模板直接显示章节名：章节标题本身已是「第一章」，再套「第 {chapter} 章」就成了「第 第一章 章」 */
+    expect(ZH['island.selection.sub'].replace('{chapter}', '第一章')).toBe('第一章');
     expect(handlers.act('copy-selection').ok).toBe(true);
     expect(handlers.act('continue').ok).toBe(true);
     expect(handlers.config('content.title', false).ok).toBe(true);

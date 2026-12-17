@@ -9,7 +9,7 @@
     <a href="https://github.com/yeshimei/bz-reader/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-reader?style=flat-square&label=%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3&labelColor=1f1f1e&color=6a6861" alt="バージョン"></a>
     <a href="https://github.com/yeshimei/bz-reader/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-reader/total?style=flat-square&label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%95%B0&labelColor=1f1f1e&color=6d8795" alt="ダウンロード数"></a>
     <img src="https://img.shields.io/badge/%E3%83%97%E3%83%A9%E3%83%83%E3%83%88%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%83%87%E3%82%B9%E3%82%AF%E3%83%88%E3%83%83%E3%83%97%20%2B%20%E3%83%A2%E3%83%90%E3%82%A4%E3%83%AB-5f7f57?style=flat-square&labelColor=1f1f1e" alt="デスクトップ + モバイル">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -242,4 +242,4 @@ Obsidian を「本を読む場所」に。デスクトップ + モバイル、�
 
 ### ライセンス
 
-[MIT](LICENSE) ライセンスで公開しています。レンダリングエンジンは [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1（MIT、npm 依存として配布、ローカルパッチは [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)）です。
+[GPL-3.0](LICENSE) ライセンスで公開しています。レンダリングエンジンは [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1（MIT、npm 依存として配布、ローカルパッチは [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)）です。

@@ -9,7 +9,7 @@
     <a href="https://github.com/yeshimei/bz-reader/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-reader?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
     <a href="https://github.com/yeshimei/bz-reader/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-reader/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/PLATTFORM-DESKTOP%20%2B%20MOBIL-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Desktop + Mobil">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=LIZENZ&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=LIZENZ&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -241,4 +241,4 @@ Nur die KI-Funktionen und die Unterstützerliste in „Den Autor unterstützen�
 
 ### Lizenz
 
-Veröffentlicht unter der [MIT](LICENSE)-Lizenz. Die Rendering-Engine ist [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1 (MIT, als npm-Abhängigkeit verteilt; lokale Patches in [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)).
+Veröffentlicht unter der [GPL-3.0](LICENSE)-Lizenz. Die Rendering-Engine ist [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1 (MIT, als npm-Abhängigkeit verteilt; lokale Patches in [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)).

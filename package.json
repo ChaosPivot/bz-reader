@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "EPUB / TXT 阅读器（Obsidian 插件），与 bz 生态联动。",
   "author": "叫我包仔",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {

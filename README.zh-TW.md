@@ -9,7 +9,7 @@
     <a href="https://github.com/yeshimei/bz-reader/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-reader?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
     <a href="https://github.com/yeshimei/bz-reader/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-reader/total?style=flat-square&label=%E4%B8%8B%E8%BC%89%E9%87%8F&labelColor=1f1f1e&color=6d8795" alt="下載量"></a>
     <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-%E6%A1%8C%E9%9D%A2%20%2B%20%E8%A1%8C%E5%8B%95-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 行動">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=%E6%8E%88%E6%AC%8A&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=%E6%8E%88%E6%AC%8A&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -289,4 +289,4 @@
 
 ### 授權
 
-本專案以 [MIT](LICENSE) 授權發布。渲染內核來自 [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1（MIT，以 npm 依賴分發，本地補丁見 [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)）。
+本專案以 [GPL-3.0](LICENSE) 授權發布。渲染內核來自 [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1（MIT，以 npm 依賴分發，本地補丁見 [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)）。

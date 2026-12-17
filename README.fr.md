@@ -9,7 +9,7 @@
     <a href="https://github.com/yeshimei/bz-reader/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-reader?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
     <a href="https://github.com/yeshimei/bz-reader/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-reader/total?style=flat-square&label=T%C3%89L%C3%89CHARGEMENTS&labelColor=1f1f1e&color=6d8795" alt="Téléchargements"></a>
     <img src="https://img.shields.io/badge/PLATEFORME-BUREAU%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Bureau + mobile">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=LICENCE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-reader?style=flat-square&label=LICENCE&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -241,4 +241,4 @@ Seules les fonctions d'IA et la liste des soutiens dans « Soutenir l'auteur » 
 
 ### Licence
 
-Publié sous licence [MIT](LICENSE). Le moteur de rendu est [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1 (MIT, distribué comme dépendance npm ; correctifs locaux dans [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)).
+Publié sous licence [GPL-3.0](LICENSE). Le moteur de rendu est [foliate-js](https://github.com/johnfactotum/foliate-js) 1.0.1 (MIT, distribué comme dépendance npm ; correctifs locaux dans [patches/foliate-js@1.0.1.patch](patches/foliate-js@1.0.1.patch)).

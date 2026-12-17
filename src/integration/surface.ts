@@ -78,7 +78,7 @@ function islandSettings(): unknown {
         id: 'cards',
         label: t('island.group.cards'),
         items: [
-          { id: 'todayCard', kind: 'switch', label: t('island.item.todayCard.label'), sub: t('island.item.todayCard.sub'), default: true },
+          { id: 'todaycard', kind: 'switch', label: t('island.item.todayCard.label'), sub: t('island.item.todayCard.sub'), default: true },
           { id: 'cover', kind: 'switch', label: t('island.item.cover.label'), sub: t('island.item.cover.sub'), default: true },
           { id: 'books', kind: 'switch', label: t('island.item.books.label'), sub: t('island.item.books.sub'), default: true },
           { id: 'quote', kind: 'switch', label: t('island.item.quote.label'), sub: t('island.item.quote.sub'), default: true },
@@ -113,7 +113,8 @@ const ISLAND_ITEM_FIELD: Record<string, keyof IslandPrefs> = {
   'actions.bookmark': 'bookmark',
   'actions.focus': 'focus',
   'looks.privacy': 'privacy',
-  'cards.todayCard': 'todayCard',
+  /* BSP 的 item id 只收小写：`todayCard` 会被宿主 normalizeSettings 整项丢掉（真机 2026-12-17） */
+  'cards.todaycard': 'todayCard',
   'cards.cover': 'cover',
   'cards.books': 'books',
   'cards.quote': 'quote',

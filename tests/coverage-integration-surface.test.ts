@@ -116,6 +116,23 @@ describe('BSP 状态卡', () => {
     expect(h.leave).toHaveBeenCalled();
   });
 
+  it('上岛设置项 id 全部符合 BSP 规范，今日目标卡能单独关掉', () => {
+    const h = host();
+    (window as { 'bz-home:surface'?: unknown })['bz-home:surface'] = h;
+    const { surface } = makeSurface();
+    surface.start();
+    const provider = h.hello.mock.calls[0][0] as {
+      settings?: { groups?: Array<{ id: string; items: Array<{ id: string }> }> };
+    };
+    const ids = (provider.settings?.groups ?? []).flatMap((g) => g.items.map((it) => `${g.id}.${it.id}`));
+    /* 宿主 SETTINGS_ID_RE 只收小写：大写 id（如 cards.todayCard）会被整项丢掉，开关就不在界面上 */
+    expect(ids.filter((k) => !/^[a-z0-9_-]+\.[a-z0-9][a-z0-9_-]{0,31}$/.test(k))).toEqual([]);
+    expect(ids).toContain('cards.todaycard');
+    const handlers = h.hello.mock.calls[0][1] as { config: (k: string, v: unknown) => { ok: boolean } };
+    expect(handlers.config('cards.todaycard', false).ok).toBe(true);
+    surface.stop();
+  });
+
   it('读完、关闭书、无内容与撤销授权', async () => {
     const h = host();
     (window as { 'bz-home:surface'?: unknown })['bz-home:surface'] = h;

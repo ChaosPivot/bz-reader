@@ -66,7 +66,9 @@ vi.mock('../src/engine/pdf/view', () => ({
     setFitMode(m: string) { this.calls.push(`fit:${m}`); }
     setRotation(d: number) { this.calls.push(`rotate:${d}`); }
     setSpread(s: boolean) { this.calls.push(`spread:${s}`); }
-    setPaged(p: boolean) { this.calls.push(`paged:${p}`); }
+    setPaged(p: boolean, q?: boolean) { this.calls.push(`paged:${p}${q ? ':quiet' : ''}`); }
+    applyZoomPref(m: string) { this.calls.push(`zoomPref:${m}`); }
+    refreshLayoutPanel() { this.calls.push('refreshLayout'); }
     toggleLayoutPanel() { this.calls.push('layout'); }
     toggleThumbsPanel() { this.calls.push('thumbs'); }
     toggleCopyMenu() { this.calls.push('copyMenu'); }
@@ -300,5 +302,22 @@ describe('PDF 宿主', () => {
     await host.destroy();
     release(new ArrayBuffer(8));
     await expect(pending).rejects.toThrow();
+  });
+
+  it('按书排版恢复：回 0° 与全局单双页 / 缩放 / 翻页，并重画面板', async () => {
+    const { host, view } = await mounted();
+    view.calls.length = 0;
+    host.resetBookLayout({ ...DEFAULT_PREFS, pdfSpread: true, pdfZoom: 'page', pdfFlow: 'paged' });
+    expect(view.calls).toContain('restore:{"rotation":0,"spread":true}');
+    expect(view.calls).toContain('zoomPref:page');
+    expect(view.calls).toContain('paged:true:quiet');
+    expect(view.calls).toContain('refreshLayout');
+  });
+
+  it('applyPrefs 套全局翻页是 quiet：不触发按书快照', async () => {
+    const { host, view } = await mounted();
+    view.calls.length = 0;
+    host.applyPrefs({ ...DEFAULT_PREFS, pdfFlow: 'paged' });
+    expect(view.calls).toContain('paged:true:quiet');
   });
 });

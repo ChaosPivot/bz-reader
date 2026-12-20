@@ -1157,6 +1157,8 @@ export const ZH = {
   'settings.columns': '分栏',
   'settings.columns.1': '单栏',
   'settings.columns.2': '双栏',
+  /* 按书排版：只在这本书单独调过排版时出现的恢复按钮 */
+  'settings.layout.restore': '恢复设置页排版',
   'settings.desktopTapTurn': '点击翻页',
   'settings.desktopTapTurn.hint': '桌面端点击正文左右两侧翻页。触屏笔记本想用手指点就打开；默认关。',
   'settings.pageAnimation': '翻页动画',

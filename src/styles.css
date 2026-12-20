@@ -2297,6 +2297,16 @@ body.bzr-immersive .bzr-pdf-toolbar {
 .bzr-manga-layout .bzs-seg button {
   padding: 5px 4px;
 }
+
+/* 按书排版：EPUB 排版浮层 / PDF 卡 / 漫画卡底部共用的「恢复设置页排版」行。
+   有书级覆盖才出现；占满整行居中，不和上面的分段按钮抢对齐。 */
+.bzs-layout-resetrow {
+  justify-content: center;
+}
+.bzs-layout-resetrow .bzs-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
 /* 缩略图带：底部，只在开了缩略图时占位 */
 .bzr-manga-thumbs {
   display: none;

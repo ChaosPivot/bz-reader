@@ -2257,4 +2257,5 @@ export const PT: Record<MsgKey, string> = {
   'settings.plugin.tag.reading': 'Leitura na ilha',
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
+  'settings.layout.restore': '[TODO] settings.layout.restore',
 };

@@ -68,6 +68,10 @@ export interface MangaViewHooks {
   /** 点按分区翻页（交给宿主统一处理，方向与点击区只在一份规则里） */
   onTurn(dir: 'prev' | 'next'): void;
   onReady(): void;
+  /** 本书已有固化的排版（面板底部显示「恢复设置页排版」） */
+  hasLayoutOverride?: () => boolean;
+  /** 点了「恢复设置页排版」：由宿主清本书快照并套回全局默认 */
+  onResetLayout?: () => void;
 }
 
 /**
@@ -939,6 +943,25 @@ export class MangaView {
           break;
       }
     }
+    /* 本书已固化排版才有这一行：点一下回设置页默认 */
+    if (this.hooks.hasLayoutOverride?.()) {
+      const row = grp.createDiv({ cls: 'bzs-setrow bzs-layout-resetrow' });
+      const btn = row.createEl('button', { text: t('settings.layout.restore') });
+      btn.type = 'button';
+      btn.className = 'bzs-btn sm';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.hooks.onResetLayout?.();
+      });
+    }
+  }
+
+  /** 恢复 / 偏好变更后重画面板（开着才画） */
+  refreshLayoutPanel(): void {
+    if (!this.layoutEl) return;
+    this.renderLayoutPanel();
+    this.placeLayoutPanel();
   }
 
   /** 头栏那颗缩略图图标：默认关，开了才在底部占一条 */
@@ -985,7 +1008,8 @@ export class MangaView {
     this.rebuild();
     /* 面板开着时同步选中态；关着时这里是空操作 */
     this.renderLayoutPanel();
-    this.emitViewState();
+    /* 缩略图带不是版式项：切它不算调过排版，别把全局默认固化成本书快照 */
+    if (key !== 'thumbs') this.emitViewState();
   }
 
   /**
@@ -1064,6 +1088,11 @@ export class MangaView {
       fit: this.prefs.fit,
       zoom: this.prefs.zoom,
       offset: this.prefs.offset,
+      panels: this.prefs.panels,
+      crop: this.prefs.crop,
+      brightness: this.prefs.brightness,
+      contrast: this.prefs.contrast,
+      gamma: this.prefs.gamma,
       page: this.currentPage(),
       panel: this.panel,
     });

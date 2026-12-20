@@ -2249,4 +2249,5 @@ export const JA: Record<MsgKey, string> = {
   'settings.plugin.tag.reading': '読書中アイランド',
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
+  'settings.layout.restore': '[TODO] settings.layout.restore',
 };

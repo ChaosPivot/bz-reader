@@ -2246,4 +2246,5 @@ export const ZH_TW: Record<MsgKey, string> = {
   'settings.plugin.tag.reading': '讀書上島',
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
+  'settings.layout.restore': '[TODO] settings.layout.restore',
 };

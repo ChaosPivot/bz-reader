@@ -15,6 +15,8 @@ import { ItemView, Menu, normalizePath, setIcon, type WorkspaceLeaf } from 'obsi
 import { EngineHost, OpenCancelledError, type FootnoteInfo, type Rect, type RelocateInfo, type SelectionInfo } from '../engine/host';
 import { createEngine, type ReaderEngine } from '../engine/reader-engine';
 import { FONT_FAMILIES, normalizePrefs, pickPrefs, type ReaderPrefs } from '../data/prefs';
+import { hasBookTypography, normalizePdfView, withBookLayout } from '../data/book-layout';
+import { hasMangaLayoutOverride, normalizeMangaView, type MangaViewState } from '../engine/manga/settings';
 import { recordPosition, type ReaderBook } from '../data/schema';
 import type { LinkTarget } from '../data/deeplink';
 import { parseWikilinkHref, wikilinkOf } from '../data/wikilink';
@@ -5599,8 +5601,9 @@ export class ReaderView extends ItemView {
          画到新书上。两份数据都等挂好之后再推。 */
       setShellState({ bookId: book.id, cites: [], pdfPage: 0 });
     }
-    /* 同构造函数：重启后重开书，版式要读本平台那一份（见 data/prefs.ts 的 pickPrefs） */
-    this.prefs = pickPrefs(this.api.store.get(), isMobileEnv());
+    /* 同构造函数：重启后重开书，版式要读本平台那一份（见 data/prefs.ts 的 pickPrefs）。
+       本书调过排版就叠加本书快照，没调过照旧用全局。 */
+    this.prefs = withBookLayout(pickPrefs(this.api.store.get(), isMobileEnv()), book, isMobileEnv());
     this.applyChrome();
     /* 书名/动作挂在宿主头栏上（自绘那条已经撤了） */
     this.mountHeader();
@@ -5683,8 +5686,9 @@ export class ReaderView extends ItemView {
         onPdfBacklinkTap: (info) => this.openPdfSource(info),
         /* 点文件自带批注 → 就地弹卡 */
         onPdfFileAnnotTap: (info) => this.showFileAnnot(info),
-        /* 排版面板里切了「一屏一页 / 连续滚动」：写 PDF 自己那一项，不牵动 EPUB */
-        onPdfFlow: (mode) => getShellSource()?.setPrefs({ pdfFlow: mode }),
+        /* 排版面板里切了「一屏一页 / 连续滚动」不再写全局：视图的 onViewState
+           会带上整套四项，由 savePdfView 按书固化（2026-12-20 按书排版）。
+           这里不传 onPdfFlow，设置页的全局默认就不会被这本书的调整带偏。 */
         /* 排版面板里的「识别本页」（扫描件）：识别编排在壳层 */
         onPdfOcr: (page) => this.recognizePage(page),
         /* 跳转历史条数变了：头栏那颗「回到上一处」跟着亮 / 灰。三个引擎都报 */
@@ -5693,6 +5697,9 @@ export class ReaderView extends ItemView {
         /* 漫画：按书还原视角，视角变了按书落盘（不进全局 prefs） */
         mangaView: book.mangaView,
         onMangaViewState: (state) => this.saveMangaView(state),
+        /* 按书排版：本书已固化时面板显示「恢复设置页排版」，点了清掉覆盖 */
+        hasBookLayout: () => this.hasBookLayout(),
+        onResetBookLayout: () => this.resetBookLayout(),
         /* 脚注：默认在注释号上方开一小块浮窗，读完接着读。
            设置里选「跳到章末」就退回 foliate 的老行为——我们在同一条链路上
            自己调 goTo，保证两种模式只有一处判断。 */
@@ -6183,28 +6190,77 @@ export class ReaderView extends ItemView {
   }
 
   /**
-   * 按书记住 PDF 的视角（旋转 / 双页）。
+   * 按书记住 PDF 的版面（旋转 / 双页 / 缩放档 / 翻页）。
    *
    * 只在值真的变了时落盘：`onPdfViewState` 在每次转角度、切排法时都会响，
    * 没变也写就是每点一下就 `touch()` 一次存储。
+   * 第一次动任一项时四项整套写入（全局固化），之后本书独立于设置页默认。
    */
-  private savePdfView(state: { rotation: number; spread: boolean }): void {
+  private savePdfView(state: import('../engine/pdf/view').PdfViewState): void {
     const book = this.book;
     if (!book) return;
-    const rotation = (((Math.round((Number(state.rotation) || 0) / 90) * 90) % 360) + 360) % 360;
-    const spread = state.spread === true;
+    const pv = normalizePdfView(state);
+    if (!pv) return;
     const cur = book.pdfView;
-    if (cur && cur.rotation === rotation && cur.spread === spread) return;
-    book.pdfView = { rotation, spread };
+    if (
+      cur &&
+      cur.rotation === pv.rotation &&
+      cur.spread === pv.spread &&
+      cur.zoom === pv.zoom &&
+      cur.flow === pv.flow
+    ) {
+      return;
+    }
+    book.pdfView = pv;
+    this.prefs = withBookLayout(pickPrefs(this.api.store.get(), isMobileEnv()), book, isMobileEnv());
     this.api.store.touch();
   }
 
   /** 漫画视角按书记住：只在真的变了时落盘，避免每翻一页都 touch 一次存储 */
-  private saveMangaView(state: import('../engine/manga/settings').MangaViewState): void {
+  private saveMangaView(state: MangaViewState): void {
     const book = this.book;
     if (!book) return;
-    book.mangaView = { ...(book.mangaView ?? {}), ...state };
+    const next = normalizeMangaView(state);
+    if (!Object.keys(next).length) return;
+    book.mangaView = { ...(book.mangaView ?? {}), ...next };
     this.api.store.touch();
+  }
+
+  /** 本书有没有固化过的排版覆盖（PDF / 漫画面板的恢复按钮据此显隐） */
+  private hasBookLayout(): boolean {
+    const book = this.book;
+    if (!book) return false;
+    if (this.host.isPdf) return !!book.pdfView;
+    if (this.host.isManga) return hasMangaLayoutOverride(book.mangaView);
+    return hasBookTypography(book, isMobileEnv());
+  }
+
+  /**
+   * 面板点了「恢复设置页排版」：清掉本书覆盖（不动另一平台 / 阅读位置），
+   * 再按设置页全局值重新应用当前视图。
+   */
+  private resetBookLayout(): void {
+    const book = this.book;
+    if (!book) return;
+    const mobile = isMobileEnv();
+    if (this.host.isPdf) {
+      if (!book.pdfView) return;
+      delete book.pdfView;
+    } else if (this.host.isManga) {
+      const cur = book.mangaView;
+      if (!hasMangaLayoutOverride(cur)) return;
+      /* 读到第几页 / 第几格不是排版，恢复后要继续停在那里 */
+      const keep: MangaViewState = {};
+      if (cur?.page !== undefined) keep.page = cur.page;
+      if (cur?.panel !== undefined) keep.panel = cur.panel;
+      if (keep.page !== undefined || keep.panel !== undefined) book.mangaView = keep;
+      else delete book.mangaView;
+    } else {
+      return;
+    }
+    this.api.store.touch();
+    this.prefs = withBookLayout(pickPrefs(this.api.store.get(), mobile), book, mobile);
+    this.host.resetBookLayout?.(this.prefs);
   }
 
   private saveRelocate(info: RelocateInfo): void {
@@ -6988,7 +7044,8 @@ export class ReaderView extends ItemView {
   /** 外部（书架 · 设置页）改排版：整份覆盖并立即重排 */
   updatePrefs(next: ReaderPrefs): void {
     const prev = this.prefs;
-    this.prefs = normalizePrefs(next);
+    /* 设置页给的是全局值；这本书调过排版就以书级快照为准 */
+    this.prefs = withBookLayout(normalizePrefs(next), this.book, isMobileEnv());
     /* 设置页改常亮开关：立即生效，不用关书重开 */
     void (this.prefs.keepAwake ? this.wakeLock.enable() : this.wakeLock.disable());
     this.host.applyPrefs(this.prefs);

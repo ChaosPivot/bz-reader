@@ -101,6 +101,7 @@ import { currentBzrData, purchaseUrlFor } from '../data/bzr-data';
 import { userFacingActionIds, isMobileHiddenAction, type HeaderActionId } from '../view/header-actions';
 import { moveHeaderAction, fillHeaderOrder } from './header-order';
 import type { ReaderPrefs } from '../data/prefs';
+import { TYPOGRAPHY_KEYS, type BookTypography, type TypographyKey } from '../data/book-layout';
 import { defaultToolbarLayout, TOOLBAR_ACT_IDS, type ToolbarActId } from '../data/toolbar-prefs';
 import { wikilinkOf, wikilinkOfMark } from '../data/wikilink';
 import {
@@ -1717,6 +1718,14 @@ export function dispatchAction(
     case 'typography':
       overlay('typography');
       break;
+    /* 排版浮层里「恢复设置页排版」：清掉本书当前平台的快照，回到全局 */
+    case 'resetbooklayout': {
+      const src = getShellSource();
+      const id = src?.openBookId?.() || '';
+      if (id) src?.resetBookTypography?.(id);
+      repaint();
+      break;
+    }
     /* 朗读设置（2026-11-14 二轮）：不再在正文右上角弹面板（挡字、挡翻页），
        直接去设置页的朗读组。底条那颗齿轮走的就是这里。 */
     case 'ttstune':
@@ -5089,9 +5098,40 @@ function withMangaBool(cur: ReaderPrefs['manga'], field: string, on: boolean): R
   }
 }
 
+/** 阅读页排版浮层里调的八项 → 写当前这本书；设置页同名控件仍写全局 */
+function bookTypographyTarget(k: string): string | null {
+  if (getState().overlay?.kind !== 'typography') return null;
+  if (!(TYPOGRAPHY_KEYS as readonly string[]).includes(k)) return null;
+  return getShellSource()?.openBookId?.() || null;
+}
+
+/** 排版面板的字符串值 → 书级补丁（与 setPref 全局分支同一口径） */
+function bookTypographyPatch(k: TypographyKey, v: string): Partial<BookTypography> {
+  switch (k) {
+    case 'fontSize': return { fontSize: Number(v) };
+    case 'lineHeight': return { lineHeight: Number(v) };
+    case 'margin': return { margin: Number(v) };
+    case 'fontFamily': return { fontFamily: v as BookTypography['fontFamily'] };
+    case 'align': return { align: v === 'left' ? 'left' : 'justify' };
+    case 'layout': return { layout: v === 'vertical' ? 'vertical' : 'horizontal' };
+    case 'columns': return { columns: v === '2' ? 2 : 1 };
+    case 'flow': return { flow: v === 'scroll' ? 'scroll' : 'paged' };
+  }
+}
+
 function setPref(k: string | undefined, v: string | undefined, opts: { silent?: boolean } = {}): void {
   const src = getShellSource();
   if (!src || !k || v === undefined) return;
+  /* 阅读页排版浮层：改当前这本书；第一次由插件固化整套全局值，之后只改书级快照。
+     设置页没有 typography 浮层，走的仍是下面的全局分支。 */
+  const bookId = bookTypographyTarget(k);
+  if (bookId) {
+    /* 竖排是高级能力；「改回横排」永远放行——与全局分支同一道门 */
+    if (k === 'layout' && v === 'vertical' && !requireCap('vertical')) return;
+    src.setBookTypography?.(bookId, bookTypographyPatch(k as TypographyKey, v));
+    if (!opts.silent) repaint();
+    return;
+  }
   /* 漫画全局默认（2026-11-15）：三个枚举档加一组开关统一收口到 prefs.manga。
      窗口外的值一律回默认，与 normalizeMangaPrefs 同一口径。 */
   if (k.startsWith('manga.')) {

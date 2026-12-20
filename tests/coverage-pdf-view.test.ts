@@ -113,6 +113,97 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('PDF 按书排版：整套状态上报与恢复', () => {
+  it('改缩放 / 翻页 / 双页都会上报完整四项，首次调整即可整套固化', async () => {
+    const { view, o } = await mounted();
+    o.onViewState.mockClear();
+
+    view.setFitMode('page');
+    expect(o.onViewState).toHaveBeenLastCalledWith({
+      rotation: 0,
+      spread: false,
+      zoom: 'page',
+      flow: 'scroll',
+    });
+
+    view.setPaged(true);
+    expect(o.onViewState).toHaveBeenLastCalledWith({
+      rotation: 0,
+      spread: false,
+      zoom: 'page',
+      flow: 'paged',
+    });
+
+    view.setSpread(true);
+    expect(o.onViewState).toHaveBeenLastCalledWith({
+      rotation: 0,
+      spread: true,
+      zoom: 'width',
+      flow: 'paged',
+    });
+  });
+
+  it('开书还原 / 套全局默认（quiet）不上报：不把默认值当用户调过', async () => {
+    const { view, o } = await mounted();
+    o.onViewState.mockClear();
+
+    view.restoreView({ rotation: 90, spread: true });
+    view.setPaged(true, true);
+    view.applyZoomPref('page');
+
+    expect(view.rotation).toBe(90);
+    expect(view.isSpread).toBe(true);
+    expect(o.onViewState).not.toHaveBeenCalled();
+  });
+
+  it('restoreView 传 0 / false 能把旧的旋转与双页清回默认', async () => {
+    const { view, o } = await mounted();
+    view.restoreView({ rotation: 90, spread: true });
+    o.onViewState.mockClear();
+
+    view.restoreView({ rotation: 0, spread: false });
+
+    expect(view.rotation).toBe(0);
+    expect(view.isSpread).toBe(false);
+    expect(o.onViewState).not.toHaveBeenCalled();
+  });
+
+  it('有书级覆盖才显示「恢复设置页排版」，点了交给宿主清快照', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const onResetBookLayout = vi.fn();
+    let has = true;
+    const o = opts({
+      hasBookLayout: () => has,
+      onResetBookLayout,
+    });
+    const view = new PdfView(makeDoc(), o as never);
+    await view.mount(host);
+    await new Promise((r) => setTimeout(r, 0));
+    view.toggleLayoutPanel({ left: 0, top: 0, width: 100, height: 100 });
+
+    const btn = host.querySelector<HTMLButtonElement>('.bzr-pdf-layout .bzs-layout-resetrow button');
+    expect(btn?.textContent).toBe('settings.layout.restore');
+    btn?.click();
+    expect(onResetBookLayout).toHaveBeenCalledTimes(1);
+
+    /* 恢复后覆盖已清：重画面板不再出现按钮 */
+    has = false;
+    view.refreshLayoutPanel();
+    expect(host.querySelector('.bzr-pdf-layout .bzs-layout-resetrow')).toBeNull();
+  });
+
+  it('没有书级覆盖时面板多一行都不多', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new PdfView(makeDoc(), opts({ hasBookLayout: () => false }) as never);
+    await view.mount(host);
+    await new Promise((r) => setTimeout(r, 0));
+    view.toggleLayoutPanel({ left: 0, top: 0, width: 100, height: 100 });
+    expect(host.querySelector('.bzr-pdf-layout .bzs-layout-resetrow')).toBeNull();
+  });
+});
+
 describe('PDF 阅读视图', () => {
   it('boxSizeFor 归一化旋转', () => {
     expect(boxSizeFor({ width: 10, height: 20 }, 0)).toEqual({ width: 10, height: 20 });
@@ -161,7 +252,13 @@ describe('PDF 阅读视图', () => {
 
     view.setRotation(90);
     expect(view.rotation).toBe(90);
-    expect(o.onViewState).toHaveBeenCalledWith({ rotation: 90, spread: false });
+    /* 按书快照要整套四项：旋转 / 单双页 / 缩放档 / 翻页 */
+    expect(o.onViewState).toHaveBeenLastCalledWith({
+      rotation: 90,
+      spread: false,
+      zoom: 'width',
+      flow: 'scroll',
+    });
     view.setRotation(90);
     view.setRotation(-90);
     view.restoreView({ rotation: 180, spread: true });

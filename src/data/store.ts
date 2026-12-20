@@ -37,6 +37,8 @@ import { t } from '../i18n';
 import { pluginVaultPath, storageDirOf } from '../core/plugin-path';
 import { copyTree } from './migrate';
 import { cleanShelfList } from './shelves';
+import { normalizeBookTypographyState, normalizePdfView } from './book-layout';
+import { normalizeMangaView } from '../engine/manga/settings';
 import {
   EMPTY_DATA,
   SCHEMA_VERSION,
@@ -289,14 +291,27 @@ export function sanitizeDataDetailed(v: unknown): SanitizeResult | null {
          归档书就会自己回到书架——用户会以为移除没生效。 */
       ...(num(b.archivedAt) !== undefined && num(b.archivedAt)! > 0 ? { archivedAt: num(b.archivedAt)! } : {}),
       /* PDF 视角也是「重建对象时容易漏」的一类：漏了就读盘一次回到 0°，
-         用户每天打开都要重转一遍。角度按 90 取整、非法值归 0。 */
+         用户每天打开都要重转一遍。角度按 90 取整、非法值归 0。
+         2026-12-20 起多了按书固化的缩放档 / 翻页，漏了它们重开就回全局。 */
       ...(isObj(b.pdfView)
         ? {
-            pdfView: {
-              rotation: (((Math.round((num(b.pdfView.rotation) ?? 0) / 90) * 90) % 360) + 360) % 360,
-              spread: b.pdfView.spread === true,
-            },
+            pdfView: normalizePdfView(b.pdfView),
           }
+        : {}),
+      /* 漫画的按书视角（含面板的逐格 / 裁边 / 调色）：以前整份漏在重建
+         白名单外，读一次盘就回到全局，按书调过的排版全白调。 */
+      ...(isObj(b.mangaView)
+        ? (() => {
+            const mv = normalizeMangaView(b.mangaView);
+            return Object.keys(mv).length ? { mangaView: mv } : {};
+          })()
+        : {}),
+      /* 本书的排版快照：漏掉它读一次盘就回到设置页全局 */
+      ...(isObj(b.typography)
+        ? (() => {
+            const typo = normalizeBookTypographyState(b.typography);
+            return typo ? { typography: typo } : {};
+          })()
         : {}),
     });
   }

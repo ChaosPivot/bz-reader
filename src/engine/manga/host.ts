@@ -210,6 +210,8 @@ export class MangaEngineHost implements ReaderEngine {
         opts.onMangaViewState?.(state);
       },
       onTurn: (dir) => { void this.turn(dir); },
+      hasLayoutOverride: () => this.opts?.hasBookLayout?.() === true,
+      onResetLayout: () => this.opts?.onResetBookLayout?.(),
       onReady: () => {
         const bookLike: FoliateBook = {
           metadata: { title: this.meta.title, author: this.meta.author },
@@ -298,6 +300,23 @@ export class MangaEngineHost implements ReaderEngine {
     this.direction = resolveDirection(this.mangaPrefs.direction, this.comicDir);
     this.view?.applyPrefs(this.mangaPrefs);
     this.view?.setDirection(this.direction);
+  }
+
+  /**
+   * 恢复设置页默认排版（2026-12-20 按书排版）：清掉本书固化的面板偏好，
+   * 只留读到第几页 / 第几格；不再产生按书快照。
+   */
+  resetBookLayout(prefs: ReaderPrefs): void {
+    const stored = normalizeMangaPrefs(prefs.manga);
+    const keep: MangaViewState = {};
+    if (this.viewState.page !== undefined) keep.page = this.viewState.page;
+    if (this.viewState.panel !== undefined) keep.panel = this.viewState.panel;
+    this.viewState = keep;
+    this.mangaPrefs = mangaSettingsOf(stored, keep);
+    this.direction = resolveDirection(this.mangaPrefs.direction, this.comicDir);
+    this.view?.applyPrefs(this.mangaPrefs);
+    this.view?.setDirection(this.direction);
+    this.view?.refreshLayoutPanel();
   }
 
   async pulseAt(cfi: string): Promise<void> { await this.goToCfi(cfi); }

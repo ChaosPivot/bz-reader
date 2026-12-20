@@ -92,6 +92,10 @@ export interface PdfViewCallbacks {
   pdfPrefs?: () => PdfViewPrefs;
   /** 面板里切了「一屏一页 / 连续滚动」：写回 **PDF 自己的**翻页偏好 */
   onFlowChange?: (mode: 'paged' | 'scroll') => void;
+  /** 本书已固化排版：面板底部显示「恢复设置页排版」 */
+  hasBookLayout?: () => boolean;
+  /** 点了「恢复设置页排版」：清掉本书快照并回设置页默认 */
+  onResetBookLayout?: () => void;
   /**
    * 排版面板里点了「识别本页」（扫描件）。
    *
@@ -120,10 +124,13 @@ export interface PdfViewPrefs {
 /** 「复制」菜单的四种产出（见 PdfViewCallbacks.onCopy） */
 export type PdfCopyKind = 'page' | 'view' | 'embed' | 'marks';
 
-/** 每本书各自记住的 PDF 视图状态（角度、双页）。与全局 prefs 分开存 */
+/** 每本书各自记住的 PDF 视图状态（角度、双页、缩放档、翻页）。
+ *  zoom / flow 缺省 = 旧数据，未固化，继续跟设置页全局。 */
 export interface PdfViewState {
   rotation: number;
   spread: boolean;
+  zoom?: PdfZoomMode;
+  flow?: 'paged' | 'scroll';
 }
 
 /** 归一化矩形：相对页宽高的比例（0..1），滚动/缩放后仍能复现 */
@@ -200,6 +207,8 @@ export class PdfView {
   private scale = 1;
   /** none = 用户自己定的比例（默认 100%）：不跟着窗口宽度重算 */
   private fitMode: 'width' | 'page' | 'none' = 'none';
+  /** 还原 / 重置期间静默：不把默认值当「用户调过」写回按书快照 */
+  private quiet = 0;
   /** 适配基准：整本里最宽最高的那页，见 fit.ts 的注释 */
   private fitSize: PdfBox = { width: 612, height: 792 };
   /** 额外旋转角度（0/90/180/270），叠加在 PDF 自带的 /Rotate 之上 */
@@ -480,15 +489,50 @@ export class PdfView {
    * 真正的翻页行为在 next/prev 里，这里只负责两件版面的事：
    *  1. 给根节点一个类，让 CSS 打开 scroll-snap（手动滚也停在页边界）；
    *  2. 立刻把当前页顶到屏幕最上——否则切过来的第一眼是半页正文。
+   *
+   * `quiet` = 还原 / 套全局默认期间：只改状态，不当成用户调整写按书快照。
    */
-  setPaged(on: boolean): void {
+  setPaged(on: boolean, quiet = false): void {
     if (on === this.paged) return;
     this.paged = on;
     this.root.classList.toggle('is-paged', on);
     if (on) this.goToPage(this.current, false);
-    /* 这里**不**发 onViewState：翻页/滚动是 PDF 自己的偏好（prefs.pdfFlow），
-       不是「这本书的角度与排法」。早期版本在这里发，打开书时先按默认
-       发一次 `{spread:false}`，把上次存的双页直接冲掉了。 */
+    if (!quiet) this.emitLayout();
+  }
+
+  /** 当前版面状态（按书快照用）；缩放 `actual` 对应 fitMode none */
+  private layoutState(): PdfViewState {
+    const zoom: PdfZoomMode =
+      this.fitMode === 'width' ? 'width' : this.fitMode === 'page' ? 'page' : 'actual';
+    return { rotation: this.rotation, spread: this.spread, zoom, flow: this.paged ? 'paged' : 'scroll' };
+  }
+
+  /** 用户动了版面：把整套四项交给上层按书固化；静默期不报 */
+  private emitLayout(): void {
+    if (this.quiet > 0) return;
+    this.opts.onViewState?.(this.layoutState());
+  }
+
+  /** 按某个缩放档重新适配（恢复设置页默认用；不发按书状态） */
+  applyZoomPref(mode: PdfZoomMode): void {
+    const zoom = resolveInitialZoom(
+      mode,
+      needsFitWidth(this.fitSize.width, this.root.clientWidth, SIDE_PAD),
+    );
+    if (zoom === 'width' || zoom === 'page') {
+      this.fitMode = zoom;
+      this.applyScale(this.fitScale(zoom), true);
+    } else {
+      this.fitMode = 'none';
+      this.applyScale(1, true);
+    }
+  }
+
+  /** 恢复 / 偏好变更后重画面板（开着才画） */
+  refreshLayoutPanel(): void {
+    if (!this.layoutEl) return;
+    this.renderLayoutPanel();
+    this.placeLayoutPanel();
   }
 
   get isPaged(): boolean {
@@ -540,6 +584,7 @@ export class PdfView {
     const plan = zoomTargetPlan(mode);
     this.fitMode = plan.fitMode;
     this.applyScale(plan.scale ?? this.fitScale(mode === 'page' ? 'page' : 'width'), true);
+    this.emitLayout();
   }
 
   /** 页缩略图面板：278 页的书靠滚动条找页太慢 */
@@ -588,7 +633,7 @@ export class PdfView {
        这里骨架已经定了再算一次，后面滚动就不会拿旧行高当页号 */
     this.recomputeOffsets();
     this.updatePageLabel();
-    this.opts.onViewState?.({ rotation: this.rotation, spread: this.spread });
+    this.emitLayout();
   }
 
   /** 行与行之间的纵向间距；页自己的 marginBottom 不再写，避免叠加 */
@@ -626,14 +671,21 @@ export class PdfView {
     this.applyScale(this.scale, true);
     /* 页宽高互换后原来的滚动位置未必还在页首，重新对齐一次 */
     this.goToPage(this.current, false);
-    this.opts.onViewState?.({ rotation: this.rotation, spread: this.spread });
+    this.emitLayout();
   }
 
-  /** 打开书时还原上次的视角（旋转 / 双页）。角度非法按 0 处理 */
+  /**
+   * 打开书时还原上次的视角（旋转 / 双页），或恢复默认时清零。
+   * 只改状态、不发按书快照：开着书还原不能把全局默认当成用户新调过。
+   */
   restoreView(state: { rotation?: number; spread?: boolean } | null | undefined): void {
-    const deg = Number(state?.rotation) || 0;
-    if (deg) this.setRotation(deg);
-    if (state?.spread) this.setSpread(true);
+    this.quiet += 1;
+    try {
+      if (typeof state?.rotation === 'number') this.setRotation(state.rotation);
+      if (typeof state?.spread === 'boolean') this.setSpread(state.spread);
+    } finally {
+      this.quiet -= 1;
+    }
   }
 
   get rotationDeg(): number {
@@ -1111,6 +1163,18 @@ export class PdfView {
           );
           break;
       }
+    }
+    /* 本书已固化排版才有这一行：点一下回设置页默认，按钮随之消失 */
+    if (this.opts.hasBookLayout?.()) {
+      const row = grp.createDiv({ cls: 'bzs-setrow bzs-layout-resetrow' });
+      const btn = row.createEl('button', { text: t('settings.layout.restore') });
+      btn.type = 'button';
+      btn.className = 'bzs-btn sm';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.opts.onResetBookLayout?.();
+      });
     }
     /* 扫描页才需要这一行：认过字的页显示「已识别」，点一下重认。
        有文字层的页不出现——那页本来就能划词，多一行只会让人以为要转换。

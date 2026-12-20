@@ -2257,4 +2257,5 @@ export const FR: Record<MsgKey, string> = {
   'settings.plugin.tag.reading': 'Lecture sur l\'îlot',
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
+  'settings.layout.restore': '[TODO] settings.layout.restore',
 };

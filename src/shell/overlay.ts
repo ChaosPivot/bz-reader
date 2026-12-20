@@ -72,7 +72,15 @@ import {
   setStateQuiet,
   setIdeaDraft,
 } from './state';
-import { allBooks, getShellSource, liveBooks, shellPrefs, shellSettings } from './source';
+import {
+  allBooks,
+  getShellSource,
+  liveBooks,
+  shellBookHasTypography,
+  shellPrefs,
+  shellReadingPrefs,
+  shellSettings,
+} from './source';
 import { aiReady, exportDirOf } from '../data/settings';
 import { renderAiMarkdown } from './ai-md';
 import { bzEmbedder, bzEntryReady } from '../data/bz-bridge';
@@ -256,7 +264,8 @@ export function overlaySearch(): string {
  *   看到的也是手机上那一套；测试直接传两端）
  */
 export function typographyFormHtml(mobile = isMobileShell()): string {
-  const p = shellPrefs();
+  /* 阅读页排版面板显示当前这本书实际生效的值（书级快照优先，没有就全局） */
+  const p = shellReadingPrefs();
 
   const seg = (name: string, opts: Array<[string, string]>, cur: string): string =>
     segHtml(
@@ -320,6 +329,11 @@ export function typographyFormHtml(mobile = isMobileShell()): string {
       ],
       p.flow,
     )}</div>
+    ${
+      shellBookHasTypography()
+        ? `<div class="bzs-setrow bzs-layout-resetrow"><button type="button" class="bzs-btn sm" data-act="resetbooklayout">${t('settings.layout.restore')}</button></div>`
+        : ''
+    }
   </div>`;
 }
 

@@ -295,6 +295,8 @@ export interface ReaderEngine {
   restorePdfView?(state: { rotation?: number; spread?: boolean } | null | undefined): void;
   /** 漫画专用：还原方向 / 单双页 / 缩放等按书记住的视角 */
   restoreMangaView?(state: import('./manga/settings').MangaViewState | null | undefined): void;
+  /** PDF / 漫画专用：清掉本书排版覆盖后，按设置页全局值重新应用视图 */
+  resetBookLayout?(prefs: ReaderPrefs): void;
   /** PDF 专用动作集；EPUB/TXT/CBZ 没有 */
   readonly pdfUi?: PdfUi;
   /** 漫画专用动作集（排版面板 + 缩略图）；别的引擎没有 */

@@ -15,6 +15,9 @@ import type { ReaderBook } from '../data/schema';
 import type { LinkTarget } from '../data/deeplink';
 import type { ReaderPrefs } from '../data/prefs';
 import { normalizePrefs } from '../data/prefs';
+import type { BookTypography } from '../data/book-layout';
+import { hasBookTypography, withBookLayout } from '../data/book-layout';
+import { isMobileEnv } from '../core/mobile';
 import type { ReaderSettings } from '../data/settings';
 import { normalizeSettings } from '../data/settings';
 import type { ReaderStore } from '../data/store';
@@ -127,8 +130,15 @@ export interface ShellSource {
   version: () => string;
   /** 当前排版偏好（引擎侧持有，改它要经过 setPrefs） */
   prefs: () => ReaderPrefs;
-  /** 改排版偏好：立即重排当前打开的书 */
+  /** 改排版偏好：立即重排当前打开的书（设置页写全局） */
   setPrefs: (patch: Partial<ReaderPrefs>) => void;
+  /**
+   * 改当前这本书的排版快照（阅读页排版面板专属；设置页不走这里）。
+   * 第一次写入把当时全局整套值固化，之后只改这本书。
+   */
+  setBookTypography?: (bookId: string, patch: Partial<BookTypography>) => void;
+  /** 清掉这本书当前平台的排版快照，回到设置页全局 */
+  resetBookTypography?: (bookId: string) => void;
   /** 插件设置（导出、AI） */
   settings: () => ReaderSettings;
   setSettings: (patch: Partial<ReaderSettings>) => void;
@@ -269,6 +279,29 @@ export function shellPrefs(): ReaderPrefs {
      注入半份能力包（测试 / 卸载途中）时按默认值处理，不让一次渲染崩掉。 */
   if (source && typeof source.prefs === 'function') return source.prefs();
   return normalizePrefs(undefined);
+}
+
+/** 当前打开的那本书（按壳层登记的 openBookId 找；没开书 / 找不到返回 undefined） */
+export function shellOpenBook(): ReaderBook | undefined {
+  const id = source?.openBookId?.() || '';
+  if (!id) return undefined;
+  const repo = source?.repo as { all?: () => ReaderBook[] } | undefined;
+  return repo?.all?.().find((b) => b.id === id);
+}
+
+/**
+ * 阅读页实际生效的偏好：全局偏好叠上当前那本书的排版快照。
+ * 设置页显示 / 写入的仍是 shellPrefs()（全局），排版浮层读的是这一份。
+ */
+export function shellReadingPrefs(): ReaderPrefs {
+  const base = shellPrefs();
+  const book = shellOpenBook();
+  return book ? withBookLayout(base, book, isMobileEnv()) : base;
+}
+
+/** 当前打开的书在本平台有没有固化的排版（面板据此显示「恢复设置页排版」） */
+export function shellBookHasTypography(): boolean {
+  return hasBookTypography(shellOpenBook(), isMobileEnv());
 }
 
 export function shellSettings(): ReaderSettings {

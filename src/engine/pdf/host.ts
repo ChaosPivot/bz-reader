@@ -114,6 +114,8 @@ export class PdfEngineHost implements ReaderEngine {
       onBacklinkTap: (info) => opts.onPdfBacklinkTap?.(info),
       onFileAnnotTap: (info) => opts.onPdfFileAnnotTap?.(info),
       onFlowChange: (mode) => opts.onPdfFlow?.(mode),
+      hasBookLayout: () => opts.hasBookLayout?.() === true,
+      onResetBookLayout: () => opts.onResetBookLayout?.(),
       onOcr: (page) => opts.onPdfOcr?.(page),
       onHistoryChange: (count) => opts.onHistoryChange?.(count),
       /* PDF 组的偏好：缩放档只在开书时读，两个开关随时读 */
@@ -193,6 +195,18 @@ export class PdfEngineHost implements ReaderEngine {
       rotation: state?.rotation,
       spread: hasSpread ? state?.spread === true : this.prefs?.pdfSpread === true,
     });
+  }
+
+  /**
+   * 恢复设置页默认版面（2026-12-20 按书排版）：
+   * 旋转回 0°、单双页 / 缩放档 / 翻页回到设置页那份全局值；不产生新的按书快照。
+   */
+  resetBookLayout(prefs: ReaderPrefs): void {
+    this.prefs = prefs;
+    this.view?.restoreView({ rotation: 0, spread: prefs.pdfSpread === true });
+    this.view?.applyZoomPref(prefs.pdfZoom);
+    this.view?.setPaged(prefs.pdfFlow === 'paged', true);
+    this.view?.refreshLayoutPanel();
   }
 
   /**
@@ -494,8 +508,9 @@ export class PdfEngineHost implements ReaderEngine {
     this.prefs = prefs;
     this.view?.applyPrefs();
     /* 排版偏好对 PDF 没意义，只有 PDF 自己的「翻页 / 滚动」要跟着走。
-       注意这里读的是 pdfFlow，不是 EPUB 的 flow——两者已经分开。 */
-    this.view?.setPaged(prefs.pdfFlow === 'paged');
+       注意这里读的是 pdfFlow，不是 EPUB 的 flow——两者已经分开。
+       quiet：这是套全局默认，不是用户按书调过，别触发按书快照。 */
+    this.view?.setPaged(prefs.pdfFlow === 'paged', true);
     /* 批注 / 反链两个开关改完要立刻生效，不能等翻页才重画 */
     this.view?.refreshPdfPrefs();
   }

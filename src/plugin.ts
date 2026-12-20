@@ -41,6 +41,12 @@ import { remapCoverPathsAfterMove } from './data/cover-name';
 import { planMove } from './core/move-plan';
 import { collectDataDirCandidates, pickDataDir } from './core/data-dir-pick';
 import { normalizePrefs, pickPrefs, type ReaderPrefs } from './data/prefs';
+import {
+  freezeBookTypography,
+  normalizeTypographyPatch,
+  typographySlot,
+  type BookTypography,
+} from './data/book-layout';
 import { normalizeSettings, exportDirOf, importDirOf, type ReaderSettings } from './data/settings';
 import type { BookFormat, ReaderBook } from './data/schema';
 import { makeBook } from './engine/foliate';
@@ -906,6 +912,8 @@ export function createPlugin(cfg: PluginConfig) {
         version: () => String(this.manifest?.version || ''),
         prefs: () => this.currentPrefs(),
         setPrefs: (patch) => this.setPrefs(patch),
+        setBookTypography: (bookId, patch) => this.setBookTypography(bookId, patch),
+        resetBookTypography: (bookId) => this.resetBookTypography(bookId),
         settings: () => this.cfg.settings,
         setSettings: (patch) => this.setSettings(patch),
         currentText: () => this.activeReader()?.pageText() ?? '',
@@ -1657,6 +1665,57 @@ export function createPlugin(cfg: PluginConfig) {
              「is not a function」并中断整轮循环（后面的视图收不到新排版）。 */
           const view = leaf.view;
           if (view instanceof ReaderView) view.updatePrefs(next);
+        }
+      } finally {
+        notifyShell();
+      }
+    }
+
+    /**
+     * 阅读页排版面板改的排版：只写当前这本书（2026-12-20 按书排版）。
+     *
+     * 第一次调整时把当前平台的整套全局值固化成本书快照，再套本次改动；
+     * 之后设置页改全局不会影响这本书。设置页自己走 setPrefs（全局）。
+     */
+    setBookTypography(bookId: string, patch: Partial<BookTypography>): void {
+      try {
+        const book = this.repo?.byId?.(bookId);
+        if (!book) return;
+        const clean = normalizeTypographyPatch(patch);
+        if (!Object.keys(clean).length) return;
+        const slot = typographySlot(isMobileEnv());
+        const cur = book.typography?.[slot];
+        const next = freezeBookTypography(this.currentPrefs(), { ...(cur ?? {}), ...clean });
+        /* 值没变不落盘：滑块拖到同档、重复点按钮不产生多余 IO */
+        if (cur && JSON.stringify(cur) === JSON.stringify(next)) return;
+        book.typography = { ...(book.typography ?? {}), [slot]: next };
+        this.store.touch();
+        const global = this.currentPrefs();
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
+          const view = leaf.view;
+          if (view instanceof ReaderView) view.updatePrefs(global);
+        }
+      } finally {
+        notifyShell();
+      }
+    }
+
+    /** 清掉这本书当前平台的排版快照，回到设置页全局；另一平台那份不动 */
+    resetBookTypography(bookId: string): void {
+      try {
+        const book = this.repo?.byId?.(bookId);
+        if (!book?.typography) return;
+        const slot = typographySlot(isMobileEnv());
+        if (!book.typography[slot]) return;
+        const next = { ...book.typography };
+        delete next[slot];
+        if (next.desktop || next.mobile) book.typography = next;
+        else delete book.typography;
+        this.store.touch();
+        const global = this.currentPrefs();
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
+          const view = leaf.view;
+          if (view instanceof ReaderView) view.updatePrefs(global);
         }
       } finally {
         notifyShell();

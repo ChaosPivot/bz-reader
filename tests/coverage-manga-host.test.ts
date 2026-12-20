@@ -41,6 +41,7 @@ vi.mock('../src/engine/manga/view', () => ({
     applyPrefs(p: { desktopTapTurn?: boolean }) { this.calls.push(`prefs:${JSON.stringify(p)}`); }
     toggleLayoutPanel(a: unknown) { this.calls.push(`layout:${JSON.stringify(a)}`); }
     toggleThumbs() { this.calls.push('thumbs'); }
+    refreshLayoutPanel() { this.calls.push('refreshLayout'); }
   },
 }));
 
@@ -194,5 +195,31 @@ describe('漫画宿主与文件夹卷', () => {
     adapter.readBinary.mockRejectedValueOnce(new Error('x'));
     await expect(new MangaEngineHost(app).mount(document.createElement('div'), 'comic', mountOpts() as never))
       .rejects.toThrow('x');
+  });
+
+  it('按书排版：恢复回调传到视图，resetBookLayout 清排版只留位置并重套全局', async () => {
+    const host = new MangaEngineHost(app);
+    const onResetBookLayout = vi.fn();
+    await host.mount(document.createElement('div'), 'comic', mountOpts({
+      hasBookLayout: () => true,
+      onResetBookLayout,
+      mangaView: { direction: 'ltr', spread: true, panels: true, page: 1, panel: 0 },
+    }) as never);
+    const view = fake.views[0] as unknown as {
+      calls: string[];
+      opts: { hasLayoutOverride?: () => boolean; onResetLayout?: () => void };
+    };
+    expect(view.opts.hasLayoutOverride?.()).toBe(true);
+    view.opts.onResetLayout?.();
+    expect(onResetBookLayout).toHaveBeenCalledTimes(1);
+
+    view.calls.length = 0;
+    host.resetBookLayout(DEFAULT_PREFS as never);
+    /* 全局默认是 auto，ComicInfo 里写着 rtl → 回到 rtl；书级 ltr 不再生效 */
+    expect(view.calls).toContain('dir:rtl');
+    expect(view.calls).toContain('refreshLayout');
+    const prefsCall = view.calls.filter((c) => c.startsWith('prefs:')).at(-1) ?? '';
+    expect(prefsCall).not.toContain('"direction":"ltr"');
+    expect(prefsCall).not.toContain('"panels":true');
   });
 });

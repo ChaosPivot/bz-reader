@@ -69,6 +69,36 @@ export interface MangaViewState {
   panel?: number;
   /** 双页配对手动校正 */
   offset?: number;
+  /**
+   * 面板里「逐格 / 裁边 / 调色」的结果（按书固化的一部分）。
+   * 以前只改了视图内存里的合并对象、没进这里的白名单，关书即丢。
+   */
+  panels?: boolean;
+  crop?: boolean;
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
+}
+
+/** 「排版之外」只记阅读位置的两项，不参与「本书有没有固化排版」的判断 */
+const MANGA_LAYOUT_FIELDS = [
+  'direction',
+  'spread',
+  'flow',
+  'fit',
+  'zoom',
+  'offset',
+  'panels',
+  'crop',
+  'brightness',
+  'contrast',
+  'gamma',
+] as const;
+
+/** 本书有没有已固化的排版覆盖（面板据此显示「恢复设置页排版」） */
+export function hasMangaLayoutOverride(view: MangaViewState | null | undefined): boolean {
+  if (!view) return false;
+  return MANGA_LAYOUT_FIELDS.some((k) => view[k] !== undefined);
 }
 
 const FITS: MangaFit[] = ['screen', 'width', 'height', 'fill', 'original', 'smart'];
@@ -114,6 +144,12 @@ export function normalizeMangaView(raw: unknown): MangaViewState {
   if (v.offset !== undefined) out.offset = Math.round(finite(v.offset, 0, -1, 1));
   if (v.page !== undefined) out.page = Math.max(0, Math.round(finite(v.page, 0, 0, 100000)));
   if (v.panel !== undefined) out.panel = Math.round(finite(v.panel, -1, -1, 200));
+  /* 面板的逐格 / 裁边 / 调色：值类型不对就丢掉，不把 null 当成 0 再夹成下限 */
+  if (typeof v.panels === 'boolean') out.panels = v.panels;
+  if (typeof v.crop === 'boolean') out.crop = v.crop;
+  if (typeof v.brightness === 'number') out.brightness = finite(v.brightness, 1, 0.2, 2.5);
+  if (typeof v.contrast === 'number') out.contrast = finite(v.contrast, 1, 0.2, 2.5);
+  if (typeof v.gamma === 'number') out.gamma = finite(v.gamma, 1, 0.3, 3);
   return out;
 }
 

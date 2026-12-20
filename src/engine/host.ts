@@ -233,7 +233,7 @@ export interface MountOptions {
    * 存进全局 prefs 就会「转一本，全库都横过来」。视图层只管回调，
    * 落盘由阅读视图按 book 记录（ReaderBook.pdfView）。
    */
-  onPdfViewState?: (state: { rotation: number; spread: boolean }) => void;
+  onPdfViewState?: (state: import('./pdf/view').PdfViewState) => void;
   /**
    * PDF 的反链清单变了（开书时一次，之后链接索引变动时再补）。
    *
@@ -275,6 +275,10 @@ export interface MountOptions {
   mangaView?: import('./manga/settings').MangaViewState;
   /** 漫画视角变了，由阅读视图按 book 落盘 */
   onMangaViewState?: (state: import('./manga/settings').MangaViewState) => void;
+  /** 本书已有固化的排版覆盖（PDF / 漫画面板据此显示「恢复设置页排版」） */
+  hasBookLayout?: () => boolean;
+  /** 面板点了「恢复设置页排版」：由阅读视图清掉本书快照并重应用全局 */
+  onResetBookLayout?: () => void;
   /**
    * 虚拟书（剪藏本，2026-11-13）：不经 vault 文件，直接把造好的 foliate book
    * 交给引擎。有它时 `vaultPath` 只当标识用，不会去读盘。

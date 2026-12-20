@@ -2255,4 +2255,5 @@ export const DE: Record<MsgKey, string> = {
   'settings.plugin.tag.reading': 'Lesen auf der Insel',
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
+  'settings.layout.restore': '[TODO] settings.layout.restore',
 };

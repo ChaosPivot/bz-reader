@@ -403,12 +403,24 @@ export interface ReaderBook {
    * 全库都横过来」。和一键还原一起，是「下次打开还在刚才那个视角」的底座。
    * bz 侧读到不认识的键会忽略，不影响数据同构。
    */
-  pdfView?: { rotation: number; spread: boolean };
+  pdfView?: {
+    rotation: number;
+    spread: boolean;
+    /** 本书固化后的缩放档 / 翻页（缺省 = 跟设置页全局） */
+    zoom?: 'auto' | 'width' | 'page' | 'actual';
+    flow?: 'paged' | 'scroll';
+  };
   /**
    * 漫画按书记住的视角：方向、单双页、缩放、读到第几页第几格。
    * 与 pdfView 同理——调一本漫画不该让全库都改成右到左。
    */
   mangaView?: import('../engine/manga/settings').MangaViewState;
+  /**
+   * 本书的排版快照（2026-12-20 按书排版）：阅读页排版面板第一次调整时把
+   * 当时整套全局值固化进当前平台槽；没快照的槽继续走设置页全局。
+   * 桌面 / 手机各存一份，互不覆盖。
+   */
+  typography?: import('./book-layout').BookTypographyState;
 }
 
 export interface ReaderData {

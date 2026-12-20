@@ -256,13 +256,6 @@ export interface MountOptions {
   /** 点 PDF 自带的批注：把正文交给壳层弹卡 */
   onPdfFileAnnotTap?: (info: { contents: string; author: string; anchor: Rect }) => void;
   /**
-   * PDF 排版面板里切了「一屏一页 / 连续滚动」。
-   *
-   * 存的是 PDF 自己的 `prefs.pdfFlow`（2026-11-11 起与 EPUB 的 `flow` 分开），
-   * 由壳层落盘再回灌，引擎自己不存——存两份就会「这本书滚、那本书翻」。
-   */
-  onPdfFlow?: (mode: 'paged' | 'scroll') => void;
-  /**
    * 扫描件里点了「识别本页」。
    *
    * 识别不在引擎里做：出图之后要调 AI 或外部 OCR 服务、要落盘、要防并发写。

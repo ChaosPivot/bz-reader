@@ -285,8 +285,7 @@ export function shellPrefs(): ReaderPrefs {
 export function shellOpenBook(): ReaderBook | undefined {
   const id = source?.openBookId?.() || '';
   if (!id) return undefined;
-  const repo = source?.repo as { all?: () => ReaderBook[] } | undefined;
-  return repo?.all?.().find((b) => b.id === id);
+  return source?.repo.byId(id);
 }
 
 /**

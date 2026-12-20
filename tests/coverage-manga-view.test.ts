@@ -210,6 +210,27 @@ describe('漫画按书排版：整套上报、不误固化与恢复', () => {
     await view.destroy();
   });
 
+  it('首次调整后恢复按钮立刻出现（不必等下一次操作）', async () => {
+    let pinned = false;
+    const { container, view } = make(
+      {},
+      {},
+      {
+        hasLayoutOverride: () => pinned,
+        onViewState: () => {
+          pinned = true;
+        },
+      },
+    );
+    view.toggleLayoutPanel({ left: 0, top: 0, width: 100, height: 100 });
+    expect(container.querySelector('.bzr-manga-layout .bzs-layout-resetrow')).toBeNull();
+
+    view.zoomBy(2);
+
+    expect(container.querySelector('.bzr-manga-layout .bzs-layout-resetrow button')).toBeTruthy();
+    await view.destroy();
+  });
+
   it('有书级覆盖才显示「恢复设置页排版」，点了交给宿主', async () => {
     const onResetLayout = vi.fn();
     const { container, view } = make({}, {}, { hasLayoutOverride: () => true, onResetLayout });

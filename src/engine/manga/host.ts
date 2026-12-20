@@ -22,6 +22,7 @@ import type { HistoryUi, MangaUi, ReaderEngine } from '../reader-engine';
 import { ComicArchive, comicInfoName, imageMime, isImageName, type MangaSource } from './archive';
 import {
   DEFAULT_MANGA_PREFS,
+  mangaPositionOnly,
   mangaSettingsOf,
   normalizeMangaPrefs,
   normalizeMangaView,
@@ -308,9 +309,7 @@ export class MangaEngineHost implements ReaderEngine {
    */
   resetBookLayout(prefs: ReaderPrefs): void {
     const stored = normalizeMangaPrefs(prefs.manga);
-    const keep: MangaViewState = {};
-    if (this.viewState.page !== undefined) keep.page = this.viewState.page;
-    if (this.viewState.panel !== undefined) keep.panel = this.viewState.panel;
+    const keep = mangaPositionOnly(this.viewState);
     this.viewState = keep;
     this.mangaPrefs = mangaSettingsOf(stored, keep);
     this.direction = resolveDirection(this.mangaPrefs.direction, this.comicDir);

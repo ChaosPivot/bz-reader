@@ -16,7 +16,12 @@ import { EngineHost, OpenCancelledError, type FootnoteInfo, type Rect, type Relo
 import { createEngine, type ReaderEngine } from '../engine/reader-engine';
 import { FONT_FAMILIES, normalizePrefs, pickPrefs, type ReaderPrefs } from '../data/prefs';
 import { hasBookTypography, normalizePdfView, withBookLayout } from '../data/book-layout';
-import { hasMangaLayoutOverride, normalizeMangaView, type MangaViewState } from '../engine/manga/settings';
+import {
+  hasMangaLayoutOverride,
+  mangaPositionOnly,
+  normalizeMangaView,
+  type MangaViewState,
+} from '../engine/manga/settings';
 import { recordPosition, type ReaderBook } from '../data/schema';
 import type { LinkTarget } from '../data/deeplink';
 import { parseWikilinkHref, wikilinkOf } from '../data/wikilink';
@@ -5686,9 +5691,6 @@ export class ReaderView extends ItemView {
         onPdfBacklinkTap: (info) => this.openPdfSource(info),
         /* 点文件自带批注 → 就地弹卡 */
         onPdfFileAnnotTap: (info) => this.showFileAnnot(info),
-        /* 排版面板里切了「一屏一页 / 连续滚动」不再写全局：视图的 onViewState
-           会带上整套四项，由 savePdfView 按书固化（2026-12-20 按书排版）。
-           这里不传 onPdfFlow，设置页的全局默认就不会被这本书的调整带偏。 */
         /* 排版面板里的「识别本页」（扫描件）：识别编排在壳层 */
         onPdfOcr: (page) => this.recognizePage(page),
         /* 跳转历史条数变了：头栏那颗「回到上一处」跟着亮 / 灰。三个引擎都报 */
@@ -6250,9 +6252,7 @@ export class ReaderView extends ItemView {
       const cur = book.mangaView;
       if (!hasMangaLayoutOverride(cur)) return;
       /* 读到第几页 / 第几格不是排版，恢复后要继续停在那里 */
-      const keep: MangaViewState = {};
-      if (cur?.page !== undefined) keep.page = cur.page;
-      if (cur?.panel !== undefined) keep.panel = cur.panel;
+      const keep = mangaPositionOnly(cur);
       if (keep.page !== undefined || keep.panel !== undefined) book.mangaView = keep;
       else delete book.mangaView;
     } else {

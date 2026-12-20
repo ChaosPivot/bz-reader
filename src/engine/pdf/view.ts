@@ -90,8 +90,6 @@ export interface PdfViewCallbacks {
   linkForPage?: (page: number) => string;
   /** 当前 PDF 相关偏好（开书缩放 / 批注 / 反链开关），每次用的时候现取 */
   pdfPrefs?: () => PdfViewPrefs;
-  /** 面板里切了「一屏一页 / 连续滚动」：写回 **PDF 自己的**翻页偏好 */
-  onFlowChange?: (mode: 'paged' | 'scroll') => void;
   /** 本书已固化排版：面板底部显示「恢复设置页排版」 */
   hasBookLayout?: () => boolean;
   /** 点了「恢复设置页排版」：清掉本书快照并回设置页默认 */
@@ -207,6 +205,8 @@ export class PdfView {
   private scale = 1;
   /** none = 用户自己定的比例（默认 100%）：不跟着窗口宽度重算 */
   private fitMode: 'width' | 'page' | 'none' = 'none';
+  /** 当前生效的缩放档（auto 不进 fitMode，单独记着，按书固化时不能丢 auto） */
+  private zoomPref: PdfZoomMode = 'auto';
   /** 还原 / 重置期间静默：不把默认值当「用户调过」写回按书快照 */
   private quiet = 0;
   /** 适配基准：整本里最宽最高的那页，见 fit.ts 的注释 */
@@ -380,8 +380,10 @@ export class PdfView {
     /* 开书缩放：设置页「PDF · 默认缩放」决定。`auto`（默认）是以前的行为——
        窄分栏 / 手机竖屏上 100% 摆不下（A4 正文 595pt 放进 390px 的屏幕，右边
        半页裁在屏幕外）就退到「适合宽度」，摆得下就按原大。 */
+    const prefZoom = this.opts.pdfPrefs?.().zoom ?? 'auto';
+    this.zoomPref = prefZoom;
     const zoom = resolveInitialZoom(
-      this.opts.pdfPrefs?.().zoom ?? 'auto',
+      prefZoom,
       needsFitWidth(this.fitSize.width, this.root.clientWidth, SIDE_PAD),
     );
     if (zoom === 'width' || zoom === 'page') {
@@ -500,11 +502,14 @@ export class PdfView {
     if (!quiet) this.emitLayout();
   }
 
-  /** 当前版面状态（按书快照用）；缩放 `actual` 对应 fitMode none */
+  /** 当前版面状态（按书快照用）；缩放记的是用户档位，不把 auto 解析成宽/原大 */
   private layoutState(): PdfViewState {
-    const zoom: PdfZoomMode =
-      this.fitMode === 'width' ? 'width' : this.fitMode === 'page' ? 'page' : 'actual';
-    return { rotation: this.rotation, spread: this.spread, zoom, flow: this.paged ? 'paged' : 'scroll' };
+    return {
+      rotation: this.rotation,
+      spread: this.spread,
+      zoom: this.zoomPref,
+      flow: this.paged ? 'paged' : 'scroll',
+    };
   }
 
   /** 用户动了版面：把整套四项交给上层按书固化；静默期不报 */
@@ -515,6 +520,7 @@ export class PdfView {
 
   /** 按某个缩放档重新适配（恢复设置页默认用；不发按书状态） */
   applyZoomPref(mode: PdfZoomMode): void {
+    this.zoomPref = mode;
     const zoom = resolveInitialZoom(
       mode,
       needsFitWidth(this.fitSize.width, this.root.clientWidth, SIDE_PAD),
@@ -582,6 +588,7 @@ export class PdfView {
     /* 三档的落点由 panel.ts 的 zoomTargetPlan 决定：宽/页要现算，
        实际大小固定 100% 并把 fitMode 退回 none（窗口变化不再抢）。 */
     const plan = zoomTargetPlan(mode);
+    this.zoomPref = mode;
     this.fitMode = plan.fitMode;
     this.applyScale(plan.scale ?? this.fitScale(mode === 'page' ? 'page' : 'width'), true);
     this.emitLayout();
@@ -633,6 +640,9 @@ export class PdfView {
        这里骨架已经定了再算一次，后面滚动就不会拿旧行高当页号 */
     this.recomputeOffsets();
     this.updatePageLabel();
+    /* 双页排法会强制切到适合宽度：档位跟着变成 width，快照与面板才一致。
+       还原 / 重置期间（quiet）不动用户档位。 */
+    if (this.quiet === 0) this.zoomPref = 'width';
     this.emitLayout();
   }
 
@@ -1154,10 +1164,7 @@ export class PdfView {
               { v: 'scroll', text: t('pdf.layout.scroll'), on: !this.paged },
             ],
             (v) => {
-              const on = v === 'paged';
-              this.setPaged(on);
-              /* 翻页/滚动是 PDF 自己的偏好（prefs.pdfFlow），交给宿主落盘 */
-              this.opts.onFlowChange?.(on ? 'paged' : 'scroll');
+              this.setPaged(v === 'paged');
               this.renderLayoutPanel();
             },
           );

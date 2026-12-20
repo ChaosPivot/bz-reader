@@ -5127,7 +5127,10 @@ function setPref(k: string | undefined, v: string | undefined, opts: { silent?: 
   const bookId = bookTypographyTarget(k);
   if (bookId) {
     /* 竖排是高级能力；「改回横排」永远放行——与全局分支同一道门 */
-    if (k === 'layout' && v === 'vertical' && !requireCap('vertical')) return;
+    if (k === 'layout' && v === 'vertical' && !requireCap('vertical')) {
+      if (!opts.silent) repaint();
+      return;
+    }
     src.setBookTypography?.(bookId, bookTypographyPatch(k as TypographyKey, v));
     if (!opts.silent) repaint();
     return;

@@ -113,7 +113,6 @@ export class PdfEngineHost implements ReaderEngine {
         }),
       onBacklinkTap: (info) => opts.onPdfBacklinkTap?.(info),
       onFileAnnotTap: (info) => opts.onPdfFileAnnotTap?.(info),
-      onFlowChange: (mode) => opts.onPdfFlow?.(mode),
       hasBookLayout: () => opts.hasBookLayout?.() === true,
       onResetBookLayout: () => opts.onResetBookLayout?.(),
       onOcr: (page) => opts.onPdfOcr?.(page),
@@ -189,12 +188,15 @@ export class PdfEngineHost implements ReaderEngine {
    * 只认「这本书有没有存过」：有记录就完全按记录来，全局默认不能顶掉它——
    * 否则用户每本书调好的单双页，每次打开都被设置页的默认值冲回原形。
    */
-  restorePdfView(state: { rotation?: number; spread?: boolean } | null | undefined): void {
+  restorePdfView(state: { rotation?: number; spread?: boolean; zoom?: 'auto' | 'width' | 'page' | 'actual' } | null | undefined): void {
     const hasSpread = state && typeof state.spread === 'boolean';
     this.view?.restoreView({
       rotation: state?.rotation,
       spread: hasSpread ? state?.spread === true : this.prefs?.pdfSpread === true,
     });
+    /* 双页排法会顺手把视图切到适合宽度；书里固化的明确缩放档要在它之后补回来，
+       auto 不补——Let auto 按窗口适配（开书那套默认行为）。 */
+    if (state?.zoom && state.zoom !== 'auto') this.view?.applyZoomPref(state.zoom);
   }
 
   /**
@@ -203,8 +205,10 @@ export class PdfEngineHost implements ReaderEngine {
    */
   resetBookLayout(prefs: ReaderPrefs): void {
     this.prefs = prefs;
-    this.view?.restoreView({ rotation: 0, spread: prefs.pdfSpread === true });
-    this.view?.applyZoomPref(prefs.pdfZoom);
+    const spread = prefs.pdfSpread === true;
+    this.view?.restoreView({ rotation: 0, spread });
+    /* 与开书同一口径：auto + 双页时由双页排法落到适合宽度；其余按设置页档位 */
+    this.view?.applyZoomPref(prefs.pdfZoom === 'auto' && spread ? 'width' : prefs.pdfZoom);
     this.view?.setPaged(prefs.pdfFlow === 'paged', true);
     this.view?.refreshLayoutPanel();
   }
@@ -281,12 +285,8 @@ export class PdfEngineHost implements ReaderEngine {
       fitPage: () => view.setFitMode('page'),
       rotate: (deg) => view.setRotation(deg),
       setSpread: (on) => view.setSpread(on),
-      /* 翻页 / 滚动是全局偏好（和 EPUB 同一项）：命令面板与排版面板都从这儿走，
-         只改视图不落盘的话，换本书又退回旧值。 */
-      setPaged: (on) => {
-        view.setPaged(on);
-        this.opts?.onPdfFlow?.(on ? 'paged' : 'scroll');
-      },
+      /* 翻页 / 滚动随视图的 onViewState 一起按书固化（与旋转 / 双页 / 缩放同一份） */
+      setPaged: (on) => view.setPaged(on),
       toggleLayout: (anchor) => view.toggleLayoutPanel(anchor),
       toggleThumbs: () => view.toggleThumbsPanel(),
       openCopyMenu: (anchor) => view.toggleCopyMenu(anchor),

@@ -134,7 +134,6 @@ const opts = (over: Record<string, unknown> = {}) => ({
   onPdfCopy: vi.fn(),
   onPdfBacklinkTap: vi.fn(),
   onPdfFileAnnotTap: vi.fn(),
-  onPdfFlow: vi.fn(),
   onPdfOcr: vi.fn(),
   onHistoryChange: vi.fn(),
   onPdfBacklinks: vi.fn(),
@@ -187,11 +186,9 @@ describe('PDF 宿主', () => {
     (view.opts.onCopy as (k: string) => void)('text');
     (view.opts.onBacklinkTap as (i: unknown) => void)({ page: 1 });
     (view.opts.onFileAnnotTap as (i: unknown) => void)({ page: 1 });
-    (view.opts.onFlowChange as (m: string) => void)('scroll');
     (view.opts.onOcr as (p: number) => void)(1);
     (view.opts.onHistoryChange as (n: number) => void)(2);
     expect(o.onPdfCopy).toHaveBeenCalled();
-    expect(o.onPdfFlow).toHaveBeenCalledWith('scroll');
     expect(o.onPdfOcr).toHaveBeenCalledWith(1);
     expect(o.onHistoryChange).toHaveBeenCalledWith(2);
 
@@ -255,7 +252,7 @@ describe('PDF 宿主', () => {
     await host.pulseAt('pdf/1');
     host.setViewportWidth(500);
     host.applyPrefs({ ...DEFAULT_PREFS, pdfFlow: 'scroll', pdfAnnots: false });
-    expect(o.onPdfFlow).toBeDefined();
+    expect(view.opts.hasBookLayout).toBeDefined();
 
     const hits = await host.search('hello');
     expect(hits.length).toBeGreaterThan(0);
@@ -319,5 +316,17 @@ describe('PDF 宿主', () => {
     view.calls.length = 0;
     host.applyPrefs({ ...DEFAULT_PREFS, pdfFlow: 'paged' });
     expect(view.calls).toContain('paged:true:quiet');
+  });
+
+  it('重开时书级明确缩放档要在双页排法之后补回来；auto 不补', async () => {
+    const { host, view } = await mounted();
+    view.calls.length = 0;
+    host.restorePdfView({ rotation: 0, spread: true, zoom: 'page' });
+    expect(view.calls).toContain('restore:{"rotation":0,"spread":true}');
+    expect(view.calls).toContain('zoomPref:page');
+
+    view.calls.length = 0;
+    host.restorePdfView({ rotation: 0, spread: true, zoom: 'auto' });
+    expect(view.calls).not.toContain('zoomPref:auto');
   });
 });

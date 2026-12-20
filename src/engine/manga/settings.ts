@@ -101,6 +101,14 @@ export function hasMangaLayoutOverride(view: MangaViewState | null | undefined):
   return MANGA_LAYOUT_FIELDS.some((k) => view[k] !== undefined);
 }
 
+/** 恢复设置页排版时留下的只有阅读位置（第几页 / 第几格），排版字段一律清掉 */
+export function mangaPositionOnly(view: MangaViewState | null | undefined): MangaViewState {
+  const keep: MangaViewState = {};
+  if (view?.page !== undefined) keep.page = view.page;
+  if (view?.panel !== undefined) keep.panel = view.panel;
+  return keep;
+}
+
 const FITS: MangaFit[] = ['screen', 'width', 'height', 'fill', 'original', 'smart'];
 const FLOWS: MangaFlow[] = ['paged', 'vertical', 'horizontal', 'webtoon'];
 const DIRS: MangaDirectionPref[] = ['auto', 'rtl', 'ltr'];

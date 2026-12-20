@@ -1096,6 +1096,8 @@ export class MangaView {
       page: this.currentPage(),
       panel: this.panel,
     });
+    /* 首次调整后宿主刚把书级快照落进 book：开着的面板要立刻出现恢复按钮 */
+    if (this.layoutEl) this.refreshLayoutPanel();
   }
 
   /* ─────────────── gamma 滤镜 ─────────────── */

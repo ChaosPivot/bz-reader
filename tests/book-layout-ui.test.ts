@@ -47,7 +47,10 @@ function installSource(opts: {
   const g = opts.global ?? globalPrefs();
   setShellSource({
     app: makeApp(),
-    repo: { all: () => (opts.book ? [opts.book] : []) },
+    repo: {
+      all: () => (opts.book ? [opts.book] : []),
+      byId: (id: string) => (opts.book && (opts.book as { id?: string }).id === id ? opts.book : undefined),
+    },
     store: { touch: vi.fn() },
     prefs: () => g,
     setPrefs: opts.setPrefs ?? vi.fn(),

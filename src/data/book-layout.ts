@@ -10,18 +10,14 @@
  * 数据清洗都调同一份规则，不会出现「面板看的是这一份、渲染用另一份」。
  * ============================================================ */
 import {
-  DEFAULT_PREFS,
   FONT_FAMILIES,
   FONT_SIZE_RANGE,
   LINE_HEIGHT_RANGE,
   MARGIN_RANGE,
   normalizePrefs,
-  type ColumnCount,
   type FlowMode,
   type FontFamilyName,
-  type LayoutMode,
   type ReaderPrefs,
-  type TextAlign,
 } from './prefs';
 import type { PdfZoomMode } from '../engine/pdf/fit';
 
@@ -88,10 +84,10 @@ export function normalizeTypographyPatch(raw: unknown): TypographyOverride {
   const margin = finite(raw.margin);
   if (margin !== undefined) out.margin = Math.round(clamp(margin, MARGIN_RANGE.min, MARGIN_RANGE.max));
   if (FONT_FAMILIES.some((f) => f.value === raw.fontFamily)) out.fontFamily = raw.fontFamily as FontFamilyName;
-  if (raw.align === 'left' || raw.align === 'justify') out.align = raw.align as TextAlign;
-  if (raw.layout === 'horizontal' || raw.layout === 'vertical') out.layout = raw.layout as LayoutMode;
-  if (raw.columns === 1 || raw.columns === 2) out.columns = raw.columns as ColumnCount;
-  if (raw.flow === 'paged' || raw.flow === 'scroll') out.flow = raw.flow as FlowMode;
+  if (raw.align === 'left' || raw.align === 'justify') out.align = raw.align;
+  if (raw.layout === 'horizontal' || raw.layout === 'vertical') out.layout = raw.layout;
+  if (raw.columns === 1 || raw.columns === 2) out.columns = raw.columns;
+  if (raw.flow === 'paged' || raw.flow === 'scroll') out.flow = raw.flow;
   return out;
 }
 
@@ -198,6 +194,3 @@ export function withBookLayout(
   }
   return out;
 }
-
-/** 默认值只在这里引用一次，防测试/调用顺序改动默认值后漂移 */
-export const DEFAULT_BOOK_TYPOGRAPHY: BookTypography = typographySnapshot(DEFAULT_PREFS);

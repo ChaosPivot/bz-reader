@@ -1652,6 +1652,16 @@ export function createPlugin(cfg: PluginConfig) {
       return pickPrefs(this.store.get(), isMobileEnv());
     }
 
+    /** 把全局偏好推给所有已打开的阅读视图：各自再叠上自己的书级快照重排 */
+    private broadcastPrefs(global: ReaderPrefs): void {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
+        /* 必须是 instanceof：DeferredView 上没有 updatePrefs，强转会抛
+           「is not a function」并中断整轮循环（后面的视图收不到新排版）。 */
+        const view = leaf.view;
+        if (view instanceof ReaderView) view.updatePrefs(global);
+      }
+    }
+
     setPrefs(patch: Partial<ReaderPrefs>): void {
       try {
         const next = normalizePrefs({ ...this.currentPrefs(), ...patch });
@@ -1660,12 +1670,7 @@ export function createPlugin(cfg: PluginConfig) {
         else data.prefsDesktop = next;
         this.store.touch();
         applyEinkMode(einkActive(next));
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
-          /* 必须是 instanceof：DeferredView 上没有 updatePrefs，强转会抛
-             「is not a function」并中断整轮循环（后面的视图收不到新排版）。 */
-          const view = leaf.view;
-          if (view instanceof ReaderView) view.updatePrefs(next);
-        }
+        this.broadcastPrefs(next);
       } finally {
         notifyShell();
       }
@@ -1690,11 +1695,7 @@ export function createPlugin(cfg: PluginConfig) {
         if (cur && JSON.stringify(cur) === JSON.stringify(next)) return;
         book.typography = { ...(book.typography ?? {}), [slot]: next };
         this.store.touch();
-        const global = this.currentPrefs();
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
-          const view = leaf.view;
-          if (view instanceof ReaderView) view.updatePrefs(global);
-        }
+        this.broadcastPrefs(this.currentPrefs());
       } finally {
         notifyShell();
       }
@@ -1712,11 +1713,7 @@ export function createPlugin(cfg: PluginConfig) {
         if (next.desktop || next.mobile) book.typography = next;
         else delete book.typography;
         this.store.touch();
-        const global = this.currentPrefs();
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_READER)) {
-          const view = leaf.view;
-          if (view instanceof ReaderView) view.updatePrefs(global);
-        }
+        this.broadcastPrefs(this.currentPrefs());
       } finally {
         notifyShell();
       }

@@ -92,7 +92,6 @@ const opts = (over: Record<string, unknown> = {}) => ({
   onFileAnnotTap: vi.fn(),
   linkForPage: (p: number) => `book.pdf#page=${p}`,
   pdfPrefs: () => ({ zoom: 'auto', annots: true, backlinks: true, dark: 'auto', dim: 100 }),
-  onFlowChange: vi.fn(),
   onOcr: vi.fn(),
   onHistoryChange: vi.fn(),
   ...over,
@@ -154,6 +153,20 @@ describe('PDF 按书排版：整套状态上报与恢复', () => {
     expect(view.rotation).toBe(90);
     expect(view.isSpread).toBe(true);
     expect(o.onViewState).not.toHaveBeenCalled();
+  });
+
+  it('全局缩放档是 auto 时：改旋转 / 翻页不改写 auto，也不写成解析后的宽/原大', async () => {
+    const { view, o } = await mounted();
+    o.onViewState.mockClear();
+
+    view.setRotation(90);
+
+    expect(o.onViewState).toHaveBeenLastCalledWith({
+      rotation: 90,
+      spread: false,
+      zoom: 'auto',
+      flow: 'scroll',
+    });
   });
 
   it('restoreView 传 0 / false 能把旧的旋转与双页清回默认', async () => {

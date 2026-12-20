@@ -49,7 +49,7 @@ import { imageMime, type MangaSource } from './archive';
 import { autoTone, type MangaFlow, type MangaPrefs, type MangaViewState } from './settings';
 import { anchoredBelowRightIn } from '../../shell/anchored-style';
 import { t, type MsgKey } from '../../i18n';
-import { clickTurns, turnReady, wheelPixels, wheelTurn } from './gesture';
+import { clickTurns, mangaTapDirection, turnReady, wheelPixels, wheelTurn } from './gesture';
 
 export interface MangaViewHooks {
   /** 位置变了：cfi 是 `manga/<原图序号>/<分格序号>` */
@@ -1109,16 +1109,18 @@ export class MangaView {
       /* 桌面默认不靠点击翻页（跟普通书一致），只有设置里开了才翻；
          手机上点按仍是最自然的翻页手势，一直可用。 */
       if (!clickTurns(this.input.mobile, this.input.desktopTurn)) return;
+      /* 翻页行为与 EPUB / TXT 一致：连续排版不点按翻页（交还原生滚动） */
+      if (this.prefs.flow !== 'paged') return;
       const r = this.stage.getBoundingClientRect();
-      const x = (ev.clientX - r.left) / Math.max(1, r.width);
-      const left = x < 0.33;
-      const right = x > 0.67;
-      if (!left && !right) return;
-      /* 右到左书：点左边是下一屏；再让用户手动反转一次 */
-      const rtl = this.direction === 'rtl';
-      let dir: 'prev' | 'next' = left ? 'prev' : 'next';
-      if (rtl) dir = dir === 'prev' ? 'next' : 'prev';
-      if (this.prefs.tapReverse) dir = dir === 'prev' ? 'next' : 'prev';
+      const dir = mangaTapDirection({
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        rect: r,
+        mobile: this.input.mobile,
+        direction: this.direction,
+        tapReverse: this.prefs.tapReverse,
+      });
+      if (!dir) return;
       this.hooks.onTurn(dir);
     });
     this.stage.addEventListener('dblclick', () => this.zoomBy(ZOOM_STEP));
@@ -1149,8 +1151,9 @@ export class MangaView {
         return;
       }
       /* 连续向下 / 条漫长图交给浏览器自然滚动（overflow-y: auto）。
-         一屏一页档才走滚轮翻页：和普通书同手感，攒够阈值翻一屏。 */
-      if (this.prefs.flow !== 'paged' || this.input.mobile) return;
+         一屏一页档才走滚轮翻页：和普通书同手感，攒够阈值翻一屏。
+         平板接键盘 / 触控板时手机上也有滚轮，和 EPUB 一样不再按平台禁用。 */
+      if (this.prefs.flow !== 'paged') return;
       const main = wheelPixels(ev.deltaY, ev.deltaX, ev.deltaMode);
       if (!main) return;
       ev.preventDefault();
@@ -1170,6 +1173,8 @@ export class MangaView {
       this.clearHold();
       this.hold = window.setTimeout(() => {
         this.hold = null;
+        /* 长按偷看整页后抬手会补发 click：这一下不能顺带翻页 */
+        this.suppressClick = true;
         this.showWholePage();
       }, HOLD_MS);
     });

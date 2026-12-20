@@ -35,6 +35,7 @@ import {
   sortPageNames,
   type MangaDirection,
 } from './layout';
+import { mangaReadingFlow } from './gesture';
 import { MangaView, type MangaInput } from './view';
 import { NavHistory } from '../../core/nav-history';
 import { isMobileShell } from '../../core/mobile';
@@ -99,6 +100,7 @@ export class MangaEngineHost implements ReaderEngine {
   }
 
   get contentRtl(): boolean { return this.direction === 'rtl'; }
+  get readingFlow(): 'paged' | 'scroll' { return mangaReadingFlow(this.mangaPrefs.flow); }
   get loadPhase(): string { return this.phase; }
   get pageKey(): string { return `manga:${this.page + 1}`; }
 

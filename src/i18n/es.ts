@@ -1768,7 +1768,7 @@ export const ES: Record<MsgKey, string> = {
   'settings.manga.fit.original': 'Tamaño original',
   'settings.manga.fit.smart': 'Inteligente',
   'settings.manga.thumbs': 'Mostrar la tira de miniaturas de páginas',
-  'settings.manga.tapReverse': 'Invertir las zonas de toque izquierda/derecha',
+  'settings.manga.tapReverse': 'Invertir el sentido de paso al tocar',
   'settings.manga.hint': 'Estos son valores globales; el manga que estás leyendo se puede ajustar aparte, y solo ese libro recuerda el cambio.',
   'manga.fitName': 'Ajuste de página: {fit}',
   'manga.zoomIn': 'Acercar',

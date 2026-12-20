@@ -1761,7 +1761,7 @@ export const JA: Record<MsgKey, string> = {
   'settings.manga.fit.original': '原寸',
   'settings.manga.fit.smart': 'スマート',
   'settings.manga.thumbs': 'ページサムネイル帯を表示',
-  'settings.manga.tapReverse': 'タップ領域の左右を反転',
+  'settings.manga.tapReverse': 'タップでのページ送り方向を反転',
   'settings.manga.hint': 'ここは全体の既定値です。読んでいるマンガだけ個別に調整でき、変更はその本にだけ記録されます。',
   'manga.fitName': '画面フィット：{fit}',
   'manga.zoomIn': '拡大',

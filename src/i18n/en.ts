@@ -1780,7 +1780,7 @@ export const EN: Record<MsgKey, string> = {
   'settings.manga.fit.original': 'Original size',
   'settings.manga.fit.smart': 'Smart',
   'settings.manga.thumbs': 'Show the page thumbnail strip',
-  'settings.manga.tapReverse': 'Swap the tap zones left/right',
+  'settings.manga.tapReverse': 'Flip the tap paging direction',
   'settings.manga.hint': 'These are global defaults; the manga you are reading can be adjusted on its own, and only that book remembers the change.',
   'manga.fitName': 'Page fit: {fit}',
   'manga.zoomIn': 'Zoom in',

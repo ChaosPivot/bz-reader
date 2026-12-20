@@ -1769,7 +1769,7 @@ export const PT: Record<MsgKey, string> = {
   'settings.manga.fit.original': 'Tamanho original',
   'settings.manga.fit.smart': 'Inteligente',
   'settings.manga.thumbs': 'Mostrar a tira de miniaturas das páginas',
-  'settings.manga.tapReverse': 'Inverter as zonas de toque esquerda/direita',
+  'settings.manga.tapReverse': 'Inverter o sentido da virada ao tocar',
   'settings.manga.hint': 'Estes são padrões globais; o mangá em leitura pode ser ajustado à parte, e só esse livro guarda a mudança.',
   'manga.fitName': 'Ajuste da página: {fit}',
   'manga.zoomIn': 'Ampliar',

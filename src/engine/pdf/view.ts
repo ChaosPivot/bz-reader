@@ -43,6 +43,11 @@ import {
   rotateNormRect,
 } from './locator';
 import { beginTwoFinger, endTwoFinger, moveTwoFinger, type FingerPoint, type TwoFingerTapState } from './two-finger-tap';
+import { zoneFromFrameY } from '../gesture-binding';
+import { hasLiveSelection } from '../tap-gate';
+import { pdfToolbarBottom, type BottomBarRect } from './toolbar-inset';
+import { PDF_TAP_MOVE_PX, pdfTapAllowed, type PdfTapGesture } from './tap-turn';
+import { pinchTargetScale, touchDistance } from './touch-zoom';
 import { resetFailedPages } from './retry-failed';
 import { withTimeout } from './render-guard';
 
@@ -51,6 +56,19 @@ export interface PdfViewCallbacks {
   onSelect?: (info: SelectionInfo | null, opts?: { release?: boolean }) => void;
   onAnnotTap?: (info: { locator: string; anchor: Rect }) => void;
   onTwoFingerTap?: () => void;
+  /** 单指轻触正文：与 EPUB / TXT 同一条点按判定入口（划词条 / 浮层 / 点击翻页开关都在视图层） */
+  onTap?: (
+    zone: 'prev' | 'next',
+    info: {
+      x: number;
+      y: number;
+      width: number;
+      source: string;
+      scrollLeft: number;
+      within: number;
+      screenX: number;
+    },
+  ) => void;
   onStall?: (what: string) => void;
   /** 视图状态变了（旋转 / 双页）：宿主负责按书记住，下次打开还原 */
   onViewState?: (state: PdfViewState) => void;
@@ -121,6 +139,20 @@ interface AnnotRecord {
   page: number;
   quote: string;
   rects?: NormRect[];
+}
+
+/** 一次进行中的双指捏合（松手时提交成正式缩放） */
+interface PinchState {
+  startDist: number;
+  startScale: number;
+  ratio: number;
+  originX: number;
+  originY: number;
+  midX: number;
+  midY: number;
+  page: number;
+  relX: number;
+  relY: number;
 }
 
 const PAGE_GAP = 20;
@@ -243,6 +275,15 @@ export class PdfView {
   private lastWidth = 0;
   /** 两指轻按（切沉浸）正在判的这一轮；判定完 / 手势作废时清空 */
   private twoFinger: TwoFingerTapState | null = null;
+  /** 单指点按翻页的手势状态（pointer 与 touch 都可能喂进来） */
+  private tapGesture: PdfTapGesture | null = null;
+  private readonly tapPointers = new Set<number>();
+  /** 双指捏合状态；null = 没在捏 */
+  private pinch: PinchState | null = null;
+  /** 视口尺寸变了要重算浮条与导航/状态栏的重叠 */
+  private readonly onViewportResize = (): void => {
+    this.syncToolbarInset();
+  };
   /** Ctrl+滚轮累计位移：触控板捏合是碎步连发，一事件一档会直接顶到 8× */
   private zoomAcc = 0;
   /** Ctrl/⌘ + 滚轮缩放，跟漫画一致；普通滚轮仍交给页面滚动 */
@@ -341,8 +382,28 @@ export class PdfView {
     this.buildShells();
     this.mountToolbar();
     this.bindEvents();
+    this.syncToolbarInset();
     /* 首屏必须立刻画：几秒空白会被当成「这本书打不开」 */
     this.ensureAround(1, true);
+  }
+
+  /**
+   * 右下角浮条距 PDF 根节点底边多少：按根节点底边与可见底栏的实际重叠算。
+   * 旧布局里根节点已经停在导航上方（重叠 0），新悬浮导航压在阅读区上（只让出导航高度）。
+   */
+  private syncToolbarInset(): void {
+    if (this.destroyed) return;
+    const bars: BottomBarRect[] = [];
+    const nav =
+      document.querySelector<HTMLElement>('.mobile-navbar-actions') ??
+      document.querySelector<HTMLElement>('.mobile-navbar');
+    for (const el of [nav, document.querySelector<HTMLElement>('.status-bar')]) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) bars.push({ top: r.top, bottom: r.bottom, height: r.height });
+    }
+    const bottom = pdfToolbarBottom(this.root.getBoundingClientRect().bottom, bars);
+    this.root.style.setProperty('--bzr-pdf-toolbar-bottom', `${bottom}px`);
   }
 
   /** 抽几页问真实尺寸：只问第 1 页会把封面尺寸当成整本的尺寸 */
@@ -1443,12 +1504,21 @@ export class PdfView {
     this.scroller.removeEventListener('pointerdown', this.onFrameDown);
     document.removeEventListener('pointermove', this.onFrameMove);
     document.removeEventListener('pointerup', this.onFrameUp);
+    document.removeEventListener('pointermove', this.onTapPointerMove);
+    document.removeEventListener('pointerup', this.onTapPointerUp);
+    document.removeEventListener('pointercancel', this.onTapPointerCancel);
+    window.removeEventListener('resize', this.onViewportResize);
+    window.visualViewport?.removeEventListener('resize', this.onViewportResize);
     this.scroller.removeEventListener('touchstart', this.onTouchStart);
     this.scroller.removeEventListener('touchmove', this.onTouchMove);
     this.scroller.removeEventListener('touchend', this.onTouchEnd);
     this.scroller.removeEventListener('touchcancel', this.onTouchCancel);
     this.scroller.removeEventListener('wheel', this.onWheelZoom);
     this.twoFinger = null;
+    this.tapGesture = null;
+    this.tapPointers.clear();
+    this.pinch = null;
+    this.pagesBox.setCssProps({ transform: '', transformOrigin: '' });
     this.clearFrame();
     this.clearLiveSelection();
     this.hideLinkPreview();
@@ -1603,6 +1673,7 @@ export class PdfView {
           this.lastWidth = width;
           if (this.fitMode !== 'none') this.applyScale(this.fitScale(this.fitMode), true);
         }
+        this.syncToolbarInset();
         /* 排版面板贴着按钮：阅读区尺寸一变（分栏拖动 / 窗口缩放），
            按当初那个按钮重新摆位——绝对坐标不会自己跟着走 */
         if (this.layoutEl) this.placeLayoutPanel();
@@ -1618,15 +1689,21 @@ export class PdfView {
     document.addEventListener('pointermove', this.onFrameMove);
     document.addEventListener('pointerup', this.onFrameUp);
     this.scroller.addEventListener('click', this.onClick);
+    /* 点按翻页手势：只在 scroller 上起手，跟随到 document 收尾 */
+    this.scroller.addEventListener('pointerdown', this.onTapPointerDown, { passive: true });
+    document.addEventListener('pointermove', this.onTapPointerMove, { passive: true });
+    document.addEventListener('pointerup', this.onTapPointerUp, { passive: true });
+    document.addEventListener('pointercancel', this.onTapPointerCancel, { passive: true });
     this.scroller.addEventListener('touchstart', this.onTouchStart, { passive: true });
-    /* 移动端两指轻按 = 切沉浸：move 攒位移（防把滚动 / 捏合当轻按），
-       end 定案，cancel 收尾。 */
-    this.scroller.addEventListener('touchmove', this.onTouchMove, { passive: true });
+    /* 移动端两指轻按 = 切沉浸，双指捏合 = 缩放：move 必须 non-passive 才能 preventDefault */
+    this.scroller.addEventListener('touchmove', this.onTouchMove, { passive: false });
     this.scroller.addEventListener('touchend', this.onTouchEnd, { passive: true });
     this.scroller.addEventListener('touchcancel', this.onTouchCancel, { passive: true });
     /* 缩放只吃 Ctrl/⌘ + 滚轮：拦掉浏览器整页缩放，走 PDF 自己的档位。
        passive:false 是必须的，否则 preventDefault 不生效。 */
     this.scroller.addEventListener('wheel', this.onWheelZoom, { passive: false });
+    window.addEventListener('resize', this.onViewportResize);
+    window.visualViewport?.addEventListener('resize', this.onViewportResize);
   }
 
   private onScroll(): void {
@@ -2142,11 +2219,113 @@ export class PdfView {
       }
       return;
     }
-    /* 点正文不翻页。
-       EPUB 是「一屏正好一页」，点上下半屏翻页是顺手；PDF 是一叠纸，正文
-       中间随时可能落在一页的任意位置，点一下就把整页卷走——用户只想选中
-       一个字，结果跑了两页。真正的翻页键是 ← / →（和 ↑ / ↓）与工具条。 */
+    /* 点按翻页：和 EPUB / TXT / 漫画走同一条判定（手机始终可点，桌面看「点击翻页」）。
+       划词、框选、长按、多指、捏合、链接 / 批注 / 链接热区都已在上面或闸门里拦掉。 */
+    if (!this.opts.onTap) return;
+    const box = this.scroller.getBoundingClientRect();
+    const allowed = pdfTapAllowed(this.tapGesture, {
+      now: Date.now(),
+      clientX: ev.clientX,
+      clientY: ev.clientY,
+      suppressUntil: this.suppressClickUntil,
+      liveSelection: hasLiveSelection(document),
+    });
+    this.tapGesture = null;
+    if (!allowed) return;
+    const width = box.width || this.root.clientWidth || 1;
+    const height = box.height || this.root.clientHeight || window.innerHeight || 1;
+    const zone = zoneFromFrameY(ev.clientY - box.top, height);
+    this.opts.onTap(zone, {
+      x: ev.clientX,
+      y: ev.clientY,
+      width,
+      source: 'pdf',
+      scrollLeft: this.scroller.scrollLeft,
+      within: Math.max(0, Math.min(width, ev.clientX - box.left)),
+      screenX: ev.screenX,
+    });
   };
+
+  /* ── 点按翻页手势追踪（按下 / 移动 / 多指 / 取消） ── */
+
+  private onTapPointerDown = (ev: PointerEvent): void => {
+    this.tapPointers.add(ev.pointerId);
+    if (this.tapPointers.size === 1) {
+      this.tapGesture = {
+        startedAt: Date.now(),
+        x: ev.clientX,
+        y: ev.clientY,
+        moved: false,
+        multi: false,
+        hadSelection: hasLiveSelection(document),
+      };
+    } else if (this.tapGesture) {
+      this.tapGesture.multi = true;
+    }
+  };
+
+  private onTapPointerMove = (ev: PointerEvent): void => {
+    const g = this.tapGesture;
+    if (!g || !this.tapPointers.has(ev.pointerId)) return;
+    if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > PDF_TAP_MOVE_PX) g.moved = true;
+  };
+
+  private onTapPointerUp = (ev: PointerEvent): void => {
+    this.tapPointers.delete(ev.pointerId);
+  };
+
+  private onTapPointerCancel = (ev: PointerEvent): void => {
+    this.tapPointers.delete(ev.pointerId);
+    if (this.tapGesture) this.tapGesture.multi = true;
+  };
+
+  /* ── 双指：轻按 = 切沉浸，捏合 = 缩放 ── */
+
+  private beginPinch(pts: ReadonlyArray<FingerPoint>, dist: number): void {
+    const a = pts[0];
+    const b = pts[1];
+    if (!a || !b) return;
+    const midX = (a.x + b.x) / 2;
+    const midY = (a.y + b.y) / 2;
+    const boxRect = this.pagesBox.getBoundingClientRect();
+    let page = this.current;
+    let relX = 0.5;
+    let relY = 0.5;
+    for (let i = 0; i < this.pageEls.length; i += 1) {
+      const r = this.pageEls[i].getBoundingClientRect();
+      if (midX >= r.left && midX <= r.right && midY >= r.top && midY <= r.bottom) {
+        page = i + 1;
+        relX = (midX - r.left) / Math.max(1, r.width);
+        relY = (midY - r.top) / Math.max(1, r.height);
+        break;
+      }
+    }
+    this.pinch = {
+      startDist: dist,
+      startScale: this.scale,
+      ratio: 1,
+      originX: midX - boxRect.left,
+      originY: midY - boxRect.top,
+      midX,
+      midY,
+      page,
+      relX,
+      relY,
+    };
+  }
+
+  /** 松手：清掉预览 transform，按目标倍率正式重排并把捏合焦点留在原处 */
+  private commitPinch(p: PinchState): void {
+    const target = pinchTargetScale(p.startScale, p.startDist, p.startDist * p.ratio);
+    if (Math.abs(target - this.scale) < 0.005) return;
+    this.fitMode = 'none';
+    this.applyScale(target, false);
+    const el = this.pageEls[p.page - 1];
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    this.scroller.scrollTop += r.top + p.relY * r.height - p.midY;
+    this.scroller.scrollLeft += r.left + p.relX * r.width - p.midX;
+  }
 
   /* ── 两指轻按 = 切沉浸 ──
    * 移动端一进沉浸，头栏就被藏掉，双指是唯一出口，所以这里必须「第一根手指
@@ -2155,18 +2334,70 @@ export class PdfView {
    * 判据本身在 ./two-finger-tap.ts，纯函数，可单测。 */
 
   private onTouchStart = (ev: TouchEvent): void => {
-    /* 单指点按不走这条路（PDF 点正文不翻页）。手指数量一变就重来一轮：
-       只有两指落下才起手，其余情况顺手把上一轮的残留清掉。 */
+    if (ev.touches.length > 1) {
+      if (this.tapGesture) this.tapGesture.multi = true;
+    } else if (ev.touches.length === 1) {
+      const t = ev.touches[0];
+      this.tapGesture = t
+        ? {
+            startedAt: Date.now(),
+            x: t.clientX,
+            y: t.clientY,
+            moved: false,
+            multi: false,
+            hadSelection: hasLiveSelection(document),
+          }
+        : null;
+    }
     this.twoFinger = beginTwoFinger(pointsOf(ev.touches), Date.now());
+    if (ev.touches.length === 2 && !this.pinch) {
+      const pts = pointsOf(ev.touches);
+      const dist = touchDistance(pts);
+      if (dist > 10) this.beginPinch(pts, dist);
+    }
     debugEvent('touch', { phase: 'pdf-start', n: ev.touches.length, armed: !!this.twoFinger });
   };
 
   private onTouchMove = (ev: TouchEvent): void => {
+    const pts = pointsOf(ev.touches);
+    const single = ev.touches[0];
+    if (this.tapGesture && ev.touches.length === 1 && single) {
+      if (Math.hypot(single.clientX - this.tapGesture.x, single.clientY - this.tapGesture.y) > PDF_TAP_MOVE_PX) {
+        this.tapGesture.moved = true;
+      }
+    }
+    if (this.pinch && ev.touches.length >= 2) {
+      const dist = touchDistance(pts);
+      const ratio = this.pinch.startDist > 0 ? dist / this.pinch.startDist : 1;
+      this.pinch.ratio = ratio;
+      this.twoFinger = this.twoFinger ? moveTwoFinger(this.twoFinger, pts) : null;
+      /* 比例变了就不是两指轻按，松手不能再切沉浸 */
+      if (Math.abs(ratio - 1) > 0.04) this.twoFinger = null;
+      if (Math.abs(ratio - 1) > 0.01) {
+        this.pagesBox.setCssProps({
+          transformOrigin: `${this.pinch.originX}px ${this.pinch.originY}px`,
+          transform: `scale(${ratio})`,
+        });
+      }
+      if (ev.cancelable) ev.preventDefault();
+      return;
+    }
     if (!this.twoFinger) return;
-    this.twoFinger = moveTwoFinger(this.twoFinger, pointsOf(ev.touches));
+    this.twoFinger = moveTwoFinger(this.twoFinger, pts);
   };
 
   private onTouchEnd = (ev: TouchEvent): void => {
+    if (this.pinch && ev.touches.length < 2) {
+      const p = this.pinch;
+      this.pinch = null;
+      this.pagesBox.setCssProps({ transform: '', transformOrigin: '' });
+      if (Math.abs(p.ratio - 1) >= 0.02) {
+        this.commitPinch(p);
+        /* 捏合结束后浏览器可能补发 click：别顺手翻页 / 点链接 */
+        this.suppressClickUntil = Date.now() + 500;
+        this.twoFinger = null;
+      }
+    }
     if (!this.twoFinger) return;
     const { fire, state } = endTwoFinger(this.twoFinger, Date.now(), ev.touches.length);
     this.twoFinger = state;
@@ -2184,6 +2415,10 @@ export class PdfView {
   /** 系统手势 / 来电把触摸序列掐断：这一轮作废，别拖到下一次 */
   private onTouchCancel = (): void => {
     this.twoFinger = null;
+    if (this.pinch) {
+      this.pinch = null;
+      this.pagesBox.setCssProps({ transform: '', transformOrigin: '' });
+    }
   };
 
   /* ── 渲染队列 ── */

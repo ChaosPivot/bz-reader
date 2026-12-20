@@ -1767,7 +1767,7 @@ export const DE: Record<MsgKey, string> = {
   'settings.manga.fit.original': 'Originalgröße',
   'settings.manga.fit.smart': 'Intelligent',
   'settings.manga.thumbs': 'Miniaturleiste der Seiten anzeigen',
-  'settings.manga.tapReverse': 'Tippbereiche links/rechts tauschen',
+  'settings.manga.tapReverse': 'Blätterrichtung beim Tippen umkehren',
   'settings.manga.hint': 'Das sind globale Standardwerte; der gerade gelesene Manga lässt sich separat einstellen, und nur dieses Buch merkt sich die Änderung.',
   'manga.fitName': 'Seitenanpassung: {fit}',
   'manga.zoomIn': 'Vergrößern',

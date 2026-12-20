@@ -31,7 +31,7 @@ export interface MangaPrefs {
   gamma: number;
   /** 空串 = 跟随宿主主题；否则是一段 CSS 颜色 */
   background: string;
-  /** 点按分区左右翻转（有人习惯点左边往后） */
+  /** 点按分区方向翻转（有人习惯反向点） */
   tapReverse: boolean;
   /** 缩略图带 */
   thumbs: boolean;

@@ -102,6 +102,7 @@ export class PdfEngineHost implements ReaderEngine {
       onSelect: (info, selOpts) => opts.onSelect?.(info, selOpts),
       onAnnotTap: (info) => opts.onAnnotTap?.({ cfiRange: info.locator, anchor: info.anchor }),
       onTwoFingerTap: () => opts.onTwoFingerTap?.(),
+      onTap: (zone, info) => opts.onTap?.(zone, info),
       onStall: (what) => opts.onStall?.(what),
       onViewState: (state) => opts.onPdfViewState?.(state),
       onExportPage: (page) => this.exportPage(page, vaultPath),

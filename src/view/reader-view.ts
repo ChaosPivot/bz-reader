@@ -803,7 +803,9 @@ export class ReaderView extends ItemView {
     const statusH = ttsBarLift(document.querySelector<HTMLElement>('.status-bar'));
     /* 只看当前阅读视图里的那条：多个标签页各有一本 PDF，取到别人的会量错 */
     const bar = this.rootEl?.querySelector<HTMLElement>('.bzr-pdf-toolbar') ?? null;
-    const barTop = bar ? Math.max(0, window.innerHeight - bar.getBoundingClientRect().top) : 0;
+    const barRect = bar?.getBoundingClientRect();
+    /* 沉浸模式整条隐藏（display:none）时别再把它当可见禁区 */
+    const barTop = barRect && barRect.height > 0 ? Math.max(0, window.innerHeight - barRect.top) : 0;
     return Math.round(Math.max(14 + statusH, barTop + 8));
   }
 
@@ -1442,8 +1444,9 @@ export class ReaderView extends ItemView {
       const now = Date.now();
       /* 滚动模式（P2-02）：滚轮/触控板已经在滚，点一下再跳一屏会很吓人。
          选字、点链接、关浮层仍然照常，只是不再把点击当翻页。
-         PDF 与 EPUB 的翻页方式已经分开，这里取「当前这本书」的那一项。 */
-      if (this.currentFlow() === 'scroll') {
+         PDF 与 EPUB 的翻页方式已经分开，这里取「当前这本书」的那一项；
+         PDF 连续滚动时点按翻一屏，与它自己的「上下键翻页」一致。 */
+      if (!this.host.isPdf && this.currentFlow() === 'scroll') {
         this.renderProbe();
         return;
       }
@@ -2067,6 +2070,7 @@ export class ReaderView extends ItemView {
    * 「连续」，读 EPUB 也跟着变。键盘、点按、排版面板统一问这里，别再各读各的。
    */
   private currentFlow(): 'paged' | 'scroll' {
+    if (this.host.readingFlow) return this.host.readingFlow;
     return this.host.isPdf ? this.prefs.pdfFlow : this.prefs.flow;
   }
 

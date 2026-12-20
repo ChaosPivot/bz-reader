@@ -138,6 +138,11 @@ export interface ReaderEngine {
   /** 漫画走第三套渲染（图片页，没有文字层） */
   readonly isManga?: boolean;
   /**
+   * 引擎自己的翻页方式（漫画有独立于全局 prefs.flow 的排版流）。
+   * 不提供时视图层退回 PDF / EPUB 各自的偏好。
+   */
+  readonly readingFlow?: 'paged' | 'scroll';
+  /**
    * PDF 是不是纯扫描件（首页没有文字层）。
    * 宿主拿它决定要不要先提醒一句「划词和搜索取不到文字」。
    */

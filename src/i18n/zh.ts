@@ -1093,7 +1093,7 @@ export const ZH = {
   'settings.manga.fit.original': '原始大小',
   'settings.manga.fit.smart': '智能',
   'settings.manga.thumbs': '显示页缩略图带',
-  'settings.manga.tapReverse': '点按分区左右翻转',
+  'settings.manga.tapReverse': '点按分区方向翻转',
   'settings.manga.hint': '这些是全局默认；正在读的漫画可以单独调，调完只记这一本。',
   'settings.pdfZoom': '开书缩放',
   'settings.pdfZoom.auto': '自动',

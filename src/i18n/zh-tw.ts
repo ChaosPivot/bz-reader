@@ -1758,7 +1758,7 @@ export const ZH_TW: Record<MsgKey, string> = {
   'settings.manga.fit.original': '原始大小',
   'settings.manga.fit.smart': '智慧',
   'settings.manga.thumbs': '顯示頁縮圖帶',
-  'settings.manga.tapReverse': '點按分區左右翻轉',
+  'settings.manga.tapReverse': '點按分區方向翻轉',
   'settings.manga.hint': '這些是全域預設；正在讀的漫畫可以單獨調，調完只記這一本。',
   'manga.fitName': '畫面貼合：{fit}',
   'manga.zoomIn': '放大',

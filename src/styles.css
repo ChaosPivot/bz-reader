@@ -1322,6 +1322,9 @@ body .view-header .clickable-icon.bzs-host-hidden {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  /* 双指缩放交给 PDF 自己（touchmove 里 preventDefault + 提交缩放），
+     只保留单指拖动滚动，别触发 WebView 整页缩放 */
+  touch-action: pan-x pan-y;
   display: block;
 }
 
@@ -1893,7 +1896,7 @@ body .view-header .clickable-icon.bzs-host-hidden {
      让位量一律用 syncBottomGap 运行时量出来的 --bzr-bottom-gap：宿主并不保证
      有 --status-bar-height，上一版按它算真机量到 0；而且状态栏被隐藏时那个
      变量仍在，白抬一截。量不到 / 栏隐藏时变量会被摘掉，这里就是 0。 */
-  bottom: calc(14px + var(--bzr-bottom-gap, 0px));
+  bottom: var(--bzr-pdf-toolbar-bottom, 14px);
   z-index: 6;
   display: flex;
   align-items: center;
@@ -2045,13 +2048,19 @@ body .view-header .clickable-icon.bzs-host-hidden {
    再与两套安全区变量取大兜底：桌面开 emulateMobile 时 env() 恒为 0。 */
 body.is-mobile .bzr-pdf-toolbar {
   right: 12px;
-  bottom: calc(
-    14px + max(var(--bzr-bottom-gap, 0px), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px))
-  );
+  /* 偏移由 PdfView 按「PDF 根节点底边与可见悬浮导航顶边的实际重叠 + 8px」写入：
+     旧布局里阅读区底边已停在导航上方，不再叠加 --bzr-bottom-gap 顶到半屏高；
+     新悬浮导航压在阅读区上时也只让出导航高度。 */
+  bottom: var(--bzr-pdf-toolbar-bottom, 10px);
   /* 390px 里三件套 + 滑块排不下：换行，别横向滚 */
   flex-wrap: wrap;
   row-gap: 4px;
   max-width: calc(100% - 24px);
+}
+
+/* 沉浸（全屏）模式隐藏页数状态栏，正文区不再被浮条压住 */
+body.bzr-immersive .bzr-pdf-toolbar {
+  display: none;
 }
 
 /* ── 图片放大查看器 ──

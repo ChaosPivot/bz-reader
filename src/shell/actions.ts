@@ -1723,7 +1723,7 @@ export function dispatchAction(
       const src = getShellSource();
       const id = src?.openBookId?.() || '';
       if (id) src?.resetBookTypography?.(id);
-      repaint();
+      bumpOverlayRev();
       break;
     }
     /* 朗读设置（2026-11-14 二轮）：不再在正文右上角弹面板（挡字、挡翻页），
@@ -5132,7 +5132,9 @@ function setPref(k: string | undefined, v: string | undefined, opts: { silent?: 
       return;
     }
     src.setBookTypography?.(bookId, bookTypographyPatch(k as TypographyKey, v));
-    if (!opts.silent) repaint();
+    /* 书级快照变了，浮层里「恢复设置页排版」按钮要立刻出现 / 选中态要换；
+       浮层同步按 overlay key 判重，不推一下 rev 就不会重画 */
+    if (!opts.silent) bumpOverlayRev();
     return;
   }
   /* 漫画全局默认（2026-11-15）：三个枚举档加一组开关统一收口到 prefs.manga。

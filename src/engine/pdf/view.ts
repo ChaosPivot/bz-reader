@@ -1171,18 +1171,6 @@ export class PdfView {
           break;
       }
     }
-    /* 本书已固化排版才有这一行：点一下回设置页默认，按钮随之消失 */
-    if (this.opts.hasBookLayout?.()) {
-      const row = grp.createDiv({ cls: 'bzs-setrow bzs-layout-resetrow' });
-      const btn = row.createEl('button', { text: t('settings.layout.restore') });
-      btn.type = 'button';
-      btn.className = 'bzs-btn sm';
-      btn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.opts.onResetBookLayout?.();
-      });
-    }
     /* 扫描页才需要这一行：认过字的页显示「已识别」，点一下重认。
        有文字层的页不出现——那页本来就能划词，多一行只会让人以为要转换。
        判据用「文字已知为空」而不是「页上有没有 span」：还没渲染出来的页
@@ -1204,6 +1192,19 @@ export class PdfView {
         this.opts.onOcr?.(this.current);
       });
       box.appendChild(btn);
+    }
+    /* 本书已固化排版才有这一行：点一下回设置页默认，按钮随之消失。
+       排在面板最下面——扫描页的文字行也要在它上面（和 EPUB / 漫画卡一致）。 */
+    if (this.opts.hasBookLayout?.()) {
+      const row = grp.createDiv({ cls: 'bzs-setrow bzs-layout-resetrow' });
+      const btn = row.createEl('button', { text: t('settings.layout.restore') });
+      btn.type = 'button';
+      btn.className = 'bzs-btn sm';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.opts.onResetBookLayout?.();
+      });
     }
   }
 

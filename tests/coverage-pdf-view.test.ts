@@ -215,6 +215,22 @@ describe('PDF 按书排版：整套状态上报与恢复', () => {
     view.toggleLayoutPanel({ left: 0, top: 0, width: 100, height: 100 });
     expect(host.querySelector('.bzr-pdf-layout .bzs-layout-resetrow')).toBeNull();
   });
+
+  it('扫描页同时有文字行时：「恢复设置页排版」排在面板最下面', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new PdfView(
+      makeDoc({ textKnownEmpty: vi.fn(() => true) }),
+      opts({ hasBookLayout: () => true }) as never,
+    );
+    await view.mount(host);
+    await new Promise((r) => setTimeout(r, 0));
+    view.toggleLayoutPanel({ left: 0, top: 0, width: 100, height: 100 });
+
+    const rows = host.querySelectorAll<HTMLElement>('.bzr-pdf-layout .bzs-setgrp > .bzs-setrow');
+    expect(rows[rows.length - 1]?.classList.contains('bzs-layout-resetrow')).toBe(true);
+    expect(rows[rows.length - 2]?.textContent).toContain('pdf.layout.text');
+  });
 });
 
 describe('PDF 阅读视图', () => {

@@ -1278,6 +1278,22 @@ describe('设置页 · 插件组三态', () => {
     expect(review).toContain('data-act="reviewgithub"');
   });
 
+  /* 2026-12-21：和 PDF / 漫画 / 朗读 / AI 助手四组保持一致——「看教程」挂组头，
+     收起时也看得见；组内状态卡不再重复一颗。 */
+  it('三个插件组的「看教程」挂在组头（收起时可见），组内不重复', () => {
+    const src = pluginHtml('enabled', 'enabled', true, 'enabled', true);
+    for (const [title, act] of [
+      ['bz', 'bztut'],
+      ['bz review', 'reviewtut'],
+      ['bz home', 'hometut'],
+    ] as const) {
+      const g = groupOf(src, title);
+      const head = g.slice(0, g.indexOf('bzs-foldbody'));
+      expect(head, title).toContain(`data-act="${act}"`);
+      expect((g.match(new RegExp(`data-act="${act}"`, 'g')) ?? []).length, title).toBe(1);
+    }
+  });
+
   /* 2026-11-22：没装 bz 时功能卡留在原位、灰着，整卡可点——点了滚回本组
      顶部的安装卡（bzjump），不再把人送到另一个组。 */
   it('没装 bz：剪藏本 / AI 知识库灰着可点，点回本组安装卡', () => {

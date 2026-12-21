@@ -236,7 +236,8 @@ export const FOLD_OPEN = new Set<string>();
  * 一张设置卡（组 → 折叠组，2026-12-02）。
  *
  * `id` 是折叠组的落点，固定 `bz-set-<id>`；`tut` 给了就在组头右侧挂一颗
- * 「看教程」（PDF / 朗读 / AI / 漫画四组）。`summary` 是收起时也看得见的
+ * 「看教程」（PDF / 朗读 / AI / 漫画四组，以及 bz / bz review / bz home
+ * 三个插件组）。`summary` 是收起时也看得见的
  * 当前值（版式写「书宋 · 26px · 1.7」），组一收起，整页仍读得出各组的现状。
  *
  * 标题保持纯文本：别把按钮塞进 <h3>，按 `<h3>` 认组的地方（分组断言、
@@ -1351,7 +1352,7 @@ export function viewSettings(v: SettingsView): string {
         <div class="bzs-captags"><span class="bzs-tag">${t('settings.plugin.tag.box')}</span><span class="bzs-tag">${t(
           'settings.plugin.tag.brain',
         )}</span>${bzVersionTag}</div>
-        <div class="bzs-capfoot">${bzAction}${tutBtn('bztut', 'settings.plugin.bz.tut')}</div>
+        ${bzAction ? `<div class="bzs-capfoot">${bzAction}</div>` : ''}
       </div>
     </div>`;
 
@@ -1384,7 +1385,7 @@ export function viewSettings(v: SettingsView): string {
         <div class="bzs-captags"><span class="bzs-tag">${t('settings.plugin.tag.cards')}</span><span class="bzs-tag">${t(
           'settings.plugin.tag.srs',
         )}</span><span class="bzs-tag">${t('settings.plugin.tag.less')}</span></div>
-        <div class="bzs-capfoot">${reviewAction}${tutBtn('reviewtut', 'settings.plugin.review.tut')}</div>
+        ${reviewAction ? `<div class="bzs-capfoot">${reviewAction}</div>` : ''}
       </div>
     </div>`;
   /* 内嵌复习做成能力卡（2026-11-22）：和 bz 组的剪藏本同一套边框卡，
@@ -1409,6 +1410,7 @@ export function viewSettings(v: SettingsView): string {
      · 「bz home」组 = bz home 状态卡 + 灵动岛。
      下载入口就在功能旁边，不再有单独的「插件」组。 */
   const bzGrp = grp('bz', t('settings.grp.bz'), `${bzCard}${bzNote}${clipCard}${kbCard}`, {
+    tut: tutBtn('bztut', 'settings.plugin.bz.tut'),
     summary: bzOk
       ? t('settings.plugin.bz.enabled')
       : bzGrpState === 'disabled'
@@ -1420,6 +1422,7 @@ export function viewSettings(v: SettingsView): string {
     t('settings.grp.review'),
     `${reviewCard}${reviewNote}${embedCard}`,
     {
+      tut: tutBtn('reviewtut', 'settings.plugin.review.tut'),
       summary: reviewOk
         ? t('settings.plugin.review.enabled')
         : reviewState === 'disabled'
@@ -1454,7 +1457,7 @@ export function viewSettings(v: SettingsView): string {
         <div class="bzs-captags"><span class="bzs-tag">${t('settings.plugin.tag.island')}</span><span class="bzs-tag">${t(
           'settings.plugin.tag.statuscard',
         )}</span><span class="bzs-tag">${t('settings.plugin.tag.reading')}</span>${homeVersionTag}</div>
-        <div class="bzs-capfoot">${homeAction}${tutBtn('hometut', 'settings.plugin.home.tut')}</div>
+        ${homeAction ? `<div class="bzs-capfoot">${homeAction}</div>` : ''}
       </div>
     </div>`;
   const islandReady = homeOn && v.home?.island === true;
@@ -1471,6 +1474,7 @@ export function viewSettings(v: SettingsView): string {
       </div>
     </div>`;
   const homeGrp = grp('home', t('settings.grp.home'), `${homeCard}${islandCard}`, {
+    tut: tutBtn('hometut', 'settings.plugin.home.tut'),
     summary: homeOn
       ? t('settings.plugin.home.enabled')
       : homeState === 'disabled'

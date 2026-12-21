@@ -68,6 +68,12 @@ describe('语言包完整性', () => {
     }
   });
 
+  it('选词卡副标题模板就是 {chapter}：章节名自带「第一章」/「Chapter 1」，八种语言都不能再套一层', () => {
+    for (const l of LOCALES) {
+      expect(String(PACKS[l]['island.selection.sub']), l).toBe('{chapter}');
+    }
+  });
+
   it('日语包确实是日语：一条假名都没有说明是英文原样抄过去的', () => {
     const values = Object.values(PACKS.ja).map(String);
     expect(values.some((v) => KANA.test(v))).toBe(true);

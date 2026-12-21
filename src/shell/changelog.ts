@@ -69,6 +69,118 @@ export interface ChangelogRelease {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.9.1',
+    date: '2026-12-21',
+    added: [
+      {
+        domain: { zh: '按书排版', en: 'Per-book layout' },
+        text: {
+          zh: '阅读页、PDF 与漫画的排版调整只记在当前这本书上，没调过的书照旧用设置页排版，还能一键恢复设置页排版。',
+          en: 'Layout changes on the reading page, in PDF and in manga are saved for the current book only; books you have not touched keep using the settings-page layout, and a one-tap reset restores it.',
+        },
+        qq: 'https://pd.qq.com/s/644ublhhio',
+      },
+      {
+        domain: { zh: 'PDF 点按翻页', en: 'PDF tap to turn' },
+        text: {
+          zh: '手机上点阅读区上下翻页，桌面上打开「点击翻页」后点左右两侧翻页。',
+          en: 'Tap the top or bottom of the page to turn PDF pages on mobile, or the left and right halves on desktop when “Click to turn pages” is on.',
+        },
+        qq: 'https://pd.qq.com/s/fgxj69gdo7',
+      },
+      {
+        domain: { zh: 'PDF 双指缩放', en: 'PDF pinch zoom' },
+        text: {
+          zh: '手机和平板上的 PDF 可以双指捏合放大缩小，缩放时停在原来的位置。',
+          en: 'PDF pages can be pinch-zoomed on phones and tablets, keeping the spot you pinched in place.',
+        },
+      },
+      {
+        domain: { zh: '画框批注', en: 'Area notes' },
+        text: {
+          zh: '手机上也能在 PDF 与漫画里拖框批注，阅读页菜单点「画框批注」就能开始。',
+          en: 'You can now drag a box to annotate in PDF and manga on mobile — pick “Area note” from the reading page menu to start.',
+        },
+      },
+      {
+        domain: { zh: '整页拖入', en: 'Drop anywhere' },
+        text: {
+          zh: '导入页任意位置拖入书籍文件就能导入，拖入时整页高亮提示。',
+          en: 'Drop a book file anywhere on the import page to add it, with the whole page lighting up as you drag.',
+        },
+        qq: 'https://pd.qq.com/s/8k30oq8ret',
+      },
+    ],
+    improved: [
+      {
+        domain: { zh: '漫画翻页', en: 'Manga page turns' },
+        text: {
+          zh: '漫画的点按翻页与 EPUB、TXT 用同一套分区和方向，长按看整页不误触。',
+          en: 'Manga now uses the same tap zones and direction as EPUB and TXT, and long-press to peek does not turn the page.',
+        },
+      },
+      {
+        domain: { zh: '手机头栏', en: 'Mobile header' },
+        text: {
+          zh: '手机头栏前三颗图标的默认顺序统一为 目录 / 版式 / 搜索，漫画为 目录 / 版式 / 缩略图。',
+          en: 'The first three header icons on mobile are now always Contents / Layout / Search, or Contents / Layout / Thumbnails in manga.',
+        },
+      },
+      {
+        domain: { zh: '看教程', en: 'Tutorial button' },
+        text: {
+          zh: 'bz、bz review、bz home 三组的「看教程」移到组头。',
+          en: 'The tutorial button for the bz, bz review and bz home groups now sits in the group header.',
+        },
+      },
+    ],
+    fixed: [
+      {
+        domain: { zh: 'PDF 页码', en: 'PDF page counter' },
+        text: {
+          zh: '页数状态栏贴着悬浮导航上方显示，进入沉浸模式后自动隐藏。',
+          en: 'The page counter now sits right above the floating nav, and hides itself in immersive mode.',
+        },
+      },
+      {
+        domain: { zh: 'PDF 翻页动画', en: 'PDF page animation' },
+        text: {
+          zh: 'PDF 的翻页动画跟随「翻页动画」开关，默认瞬时，墨水屏下强制关闭。',
+          en: 'PDF page turns now follow the “Page animation” switch: instant by default and always off in E-Ink mode.',
+        },
+      },
+      {
+        domain: { zh: '书库顶部', en: 'Library top' },
+        text: {
+          zh: '手机上书库顶部不再多出一截空白。',
+          en: 'The extra blank strip at the top of the library on mobile is gone.',
+        },
+        qq: 'https://pd.qq.com/s/9v791fg7if',
+      },
+      {
+        domain: { zh: '插件状态', en: 'Plugin status' },
+        text: {
+          zh: '已卸载的配套插件不再被误报成「已安装 · 未启用」。',
+          en: 'Uninstalled companion plugins are no longer reported as “installed but disabled”.',
+        },
+      },
+      {
+        domain: { zh: '选词卡', en: 'Selection card' },
+        text: {
+          zh: '灵动岛选词卡的副标题直接显示章节名，不再套成「第 第一章 章」。',
+          en: 'The selection card subtitle now shows the chapter title directly instead of wrapping it in an extra “Chapter …”.',
+        },
+      },
+      {
+        domain: { zh: '今日目标', en: 'Today goal' },
+        text: {
+          zh: '灵动岛设置里重新显示「今日目标」开关。',
+          en: 'The “Today goal” switch is back in the Dynamic Island settings.',
+        },
+      },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-14',
     added: [

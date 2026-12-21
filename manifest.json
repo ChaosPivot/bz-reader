@@ -1,7 +1,7 @@
 {
   "id": "bz-reader",
   "name": "bz Reader",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "minAppVersion": "1.8.7",
   "description": "Turn your vault into a reading app: desktop + mobile, EPUB/PDF/comics, multilingual, AI follow-ups, whole-book Q&A, semantic search, knowledge base, offline audiobooks, backlinks, stats — all local.",
   "author": "叫我包仔",

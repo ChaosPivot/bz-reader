@@ -127,15 +127,6 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
         },
       },
       {
-        domain: { zh: '看教程', en: 'Tutorial button' },
-        text: {
-          zh: 'bz、bz review、bz home 三组的「看教程」移到组头。',
-          en: 'The tutorial button for the bz, bz review and bz home groups now sits in the group header.',
-        },
-      },
-    ],
-    fixed: [
-      {
         domain: { zh: 'PDF 页码', en: 'PDF page counter' },
         text: {
           zh: '页数状态栏贴着悬浮导航上方显示，进入沉浸模式后自动隐藏。',
@@ -147,35 +138,6 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
         text: {
           zh: 'PDF 的翻页动画跟随「翻页动画」开关，默认瞬时，墨水屏下强制关闭。',
           en: 'PDF page turns now follow the “Page animation” switch: instant by default and always off in E-Ink mode.',
-        },
-      },
-      {
-        domain: { zh: '书库顶部', en: 'Library top' },
-        text: {
-          zh: '手机上书库顶部不再多出一截空白。',
-          en: 'The extra blank strip at the top of the library on mobile is gone.',
-        },
-        qq: 'https://pd.qq.com/s/9v791fg7if',
-      },
-      {
-        domain: { zh: '插件状态', en: 'Plugin status' },
-        text: {
-          zh: '已卸载的配套插件不再被误报成「已安装 · 未启用」。',
-          en: 'Uninstalled companion plugins are no longer reported as “installed but disabled”.',
-        },
-      },
-      {
-        domain: { zh: '选词卡', en: 'Selection card' },
-        text: {
-          zh: '灵动岛选词卡的副标题直接显示章节名，不再套成「第 第一章 章」。',
-          en: 'The selection card subtitle now shows the chapter title directly instead of wrapping it in an extra “Chapter …”.',
-        },
-      },
-      {
-        domain: { zh: '今日目标', en: 'Today goal' },
-        text: {
-          zh: '灵动岛设置里重新显示「今日目标」开关。',
-          en: 'The “Today goal” switch is back in the Dynamic Island settings.',
         },
       },
     ],

@@ -126,6 +126,8 @@ export class PdfEngineHost implements ReaderEngine {
            强制关掉；PDF 页本身保持原样。 */
         dark: this.prefs?.eink === true && can('eink') ? 'off' : (this.prefs?.pdfDark ?? 'auto'),
         dim: this.prefs?.pdfDarkDim ?? 100,
+        /* 翻页动画与 EPUB 同一口径：设置页开关 + 墨水屏强制关 */
+        pageAnimation: this.prefs?.pageAnimation === true && !(this.prefs?.eink === true && can('eink')),
       }),
       /* 缩略图拖到笔记：引擎只给「这条链接长什么样」，怎么显示由设置决定 */
       linkForPage: (page) => {

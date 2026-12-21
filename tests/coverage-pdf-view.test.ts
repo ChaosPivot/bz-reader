@@ -216,6 +216,46 @@ describe('PDF 按书排版：整套状态上报与恢复', () => {
     expect(host.querySelector('.bzr-pdf-layout .bzs-layout-resetrow')).toBeNull();
   });
 
+  it('翻页动画开关：关着时翻页瞬时到位，开了才滑动', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    let animate = false;
+    const pdfPrefs = () => ({
+      zoom: 'auto',
+      annots: true,
+      backlinks: true,
+      dark: 'auto',
+      dim: 100,
+      pageAnimation: animate,
+    });
+    const view = new PdfView(makeDoc(), opts({ pdfPrefs }) as never);
+    await view.mount(host);
+    await new Promise((r) => setTimeout(r, 0));
+    const scroller = (view as unknown as { scroller: HTMLElement }).scroller;
+    const scrollTo = vi.fn();
+    const scrollBy = vi.fn();
+    scroller.scrollTo = scrollTo as never;
+    scroller.scrollBy = scrollBy as never;
+
+    /* 连续滚动：默认关 = 瞬时挪一屏 */
+    view.next();
+    expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }));
+    view.prev();
+    expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }));
+    animate = true;
+    view.next();
+    expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+
+    /* 分页模式：开 = 滑动翻页，关 = 瞬间到位 */
+    view.setPaged(true, true);
+    scrollTo.mockClear();
+    view.next();
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+    animate = false;
+    view.next();
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }));
+  });
+
   it('扫描页同时有文字行时：「恢复设置页排版」排在面板最下面', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

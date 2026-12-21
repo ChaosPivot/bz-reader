@@ -117,6 +117,8 @@ export interface PdfViewPrefs {
   dark: PdfDarkMode;
   /** 暗色明暗程度（30–100） */
   dim: number;
+  /** 翻页动画（设置页「翻页动画」；墨水屏由宿主强制关） */
+  pageAnimation: boolean;
 }
 
 /** 「复制」菜单的四种产出（见 PdfViewCallbacks.onCopy） */
@@ -465,23 +467,31 @@ export class PdfView {
   next(): boolean | void {
     /* 一屏一页 / 双页并排时不能 scrollBy 半屏：那样会停在两页中间，
        而且双页模式一屏两页，按页跳会漏掉右页。统一按「屏」跳。 */
+    const smooth = this.pref().pageAnimation === true;
     if (this.paged || this.spread) {
       const to = turnPage(this.current, this.numPages, 1, this.spread);
       const moved = to !== this.current;
-      this.goToPage(to, true);
+      this.goToPage(to, smooth);
       return moved;
     }
-    this.scroller.scrollBy({ top: Math.max(120, this.scroller.clientHeight * 0.92), behavior: 'smooth' });
+    this.scroller.scrollBy({
+      top: Math.max(120, this.scroller.clientHeight * 0.92),
+      behavior: smooth ? 'smooth' : 'auto',
+    });
   }
 
   prev(): boolean | void {
+    const smooth = this.pref().pageAnimation === true;
     if (this.paged || this.spread) {
       const to = turnPage(this.current, this.numPages, -1, this.spread);
       const moved = to !== this.current;
-      this.goToPage(to, true);
+      this.goToPage(to, smooth);
       return moved;
     }
-    this.scroller.scrollBy({ top: -Math.max(120, this.scroller.clientHeight * 0.92), behavior: 'smooth' });
+    this.scroller.scrollBy({
+      top: -Math.max(120, this.scroller.clientHeight * 0.92),
+      behavior: smooth ? 'smooth' : 'auto',
+    });
   }
 
   /**
@@ -2804,7 +2814,7 @@ export class PdfView {
 
   /** 现取 PDF 偏好：设置页改完不必重开书 */
   private pref(): PdfViewPrefs {
-    return this.opts.pdfPrefs?.() ?? { zoom: 'auto', annots: true, backlinks: false, dark: 'auto', dim: 100 };
+    return this.opts.pdfPrefs?.() ?? { zoom: 'auto', annots: true, backlinks: false, dark: 'auto', dim: 100, pageAnimation: false };
   }
 
   private paintBacklinks(page: number): void {

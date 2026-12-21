@@ -140,10 +140,10 @@ const opts = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function mounted() {
+async function mounted(prefsOver: Record<string, unknown> = {}) {
   fake.docs.push({});
   const host = new PdfEngineHost(app);
-  const o = opts();
+  const o = opts({ prefs: { ...DEFAULT_PREFS, ...prefsOver } });
   await host.mount(document.createElement('div'), 'notes/book.pdf', o as never);
   const view = fake.views[fake.views.length - 1] as unknown as {
     calls: string[];
@@ -196,6 +196,15 @@ describe('PDF 宿主', () => {
     expect(prefs).toMatchObject({ zoom: 'auto', annots: true, backlinks: false, dark: 'auto', dim: 100 });
     const link = (view.opts.linkForPage as (p: number) => string)(2);
     expect(link).toContain('notes/book.pdf#page=2');
+  });
+
+  it('翻页动画开关传给 PDF 视图，墨水屏强制关', async () => {
+    const on = await mounted({ pageAnimation: true });
+    expect((on.view.opts.pdfPrefs as () => Record<string, unknown>)()).toMatchObject({ pageAnimation: true });
+    const off = await mounted({ pageAnimation: false });
+    expect((off.view.opts.pdfPrefs as () => Record<string, unknown>)()).toMatchObject({ pageAnimation: false });
+    const eink = await mounted({ pageAnimation: true, eink: true });
+    expect((eink.view.opts.pdfPrefs as () => Record<string, unknown>)()).toMatchObject({ pageAnimation: false });
   });
 
   it('pdfUi / historyUi / ocrUi 全量转发', async () => {

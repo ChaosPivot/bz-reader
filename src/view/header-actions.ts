@@ -50,14 +50,16 @@ export interface HeaderActionSpec {
  */
 const SPEC: ReadonlyArray<{ id: HeaderActionId; icon: string; labelKey?: MsgKey }> = [
   { id: 'toc', icon: 'list' },
-  { id: 'search', icon: 'search' },
-  { id: 'mark', icon: 'bookmark' },
   { id: 'type', icon: 'type' },
-  /* thumb / copy / export 三颗只在 PDF 里出现（见 PDF_ONLY_ACTIONS）。
-     history 夹在它们中间是为了 PDF 那一排的连贯性，但它本身对 EPUB 也成立
-     （2026-11-10 起 EPUB 也有跳转历史）。顺序也照顾到手机：前 3 颗是
-     目录 / 搜索 / 书签，其余进 ⋮，与「放不下就折起来」一致。 */
+  { id: 'search', icon: 'search' },
+  /* 缩略图排在书签前面：漫画里搜索是隐藏项（见 MANGA_HIDDEN_ACTIONS），
+     它的第三个名额顺位落到缩略图（2026-12-21 统一：手机默认前三颗
+     普通书 / PDF 是 目录 / 版式 / 搜索，漫画是 目录 / 版式 / 缩略图）。 */
   { id: 'thumb', icon: 'layout-grid' },
+  { id: 'mark', icon: 'bookmark' },
+  /* thumb / copy / export 三颗只在 PDF / 漫画里出现（见 IMAGE_PAGE_ACTIONS、
+     PDF_ONLY_ACTIONS）。history 夹在它们中间是为了 PDF 那一排的连贯性，
+     但它本身对 EPUB 也成立（2026-11-10 起 EPUB 也有跳转历史）。 */
   { id: 'copy', icon: 'copy' },
   { id: 'history', icon: 'undo-2' },
   { id: 'export', icon: 'download' },
@@ -315,14 +317,6 @@ export function isMangaHiddenAction(id: HeaderActionId): boolean {
 }
 
 /**
- * 漫画在头栏的前三颗（手机也只有三个名额）。
- *
- * 排版必须排第一：它是漫画唯一的入口集合（缩放 / 适配 / 方向 / 单双页 /
- * 翻页方式都在里面），被挤进 ⋮ 就等于没有。缩略图第二、书签第三。
- */
-export const MANGA_LEAD_ACTIONS: readonly HeaderActionId[] = ['type', 'thumb', 'mark'];
-
-/**
  * 手机上不提供的动作（2026-11-11，2026-11-13 朗读已放开）。
  *
  * 和 PDF 那三颗同一个道理：只有一个包，所以不做构建裁剪，运行时按设备收起。
@@ -406,7 +400,12 @@ function orderedIds(cfg?: HeaderCfg | null): HeaderActionId[] {
  *   @param phoneForm  **有哪些动作**看手机形态（`isMobileShell()`）。桌面
  *     按手机形态验收时，本该和真机看到同一套入口，否则「隐藏生没生效」
  *     只能拿手机试。缺省跟 mobile 走（老调用点行为不变）。
- *   @param manga  漫画：前三颗换成 排版 / 缩略图 / 书签（见 MANGA_LEAD_ACTIONS）
+ *
+ * 默认顺序对所有格式一致：目录 → 版式 → 搜索 → 缩略图 → 书签 → 其余。
+ * 手机前三颗因此天然是 目录 / 版式 / 搜索；PDF / 漫画的缩略图排在搜索之后，
+ * 不抢前三；漫画没有文字层、搜索仍在 MANGA_HIDDEN_ACTIONS 里，顺位落到
+ * 缩略图，得到 目录 / 版式 / 缩略图。不再按格式另外提位（旧版 PDF 把识别
+ * 提到第一、漫画强制 排版 / 缩略图 / 书签，导致同一台手机换本书就变样）。
  */
 export function headerActionsFor(
   mobile: boolean,
@@ -422,15 +421,7 @@ export function headerActionsFor(
   /* 手机上剪藏四颗不参与那 3 个名额：它们只在剪藏本里有意义，挤掉目录 / 搜索
      会让同一台机器上的普通书也少一颗。四颗全部走 ⋮（见 headerOverflowFor）。 */
   const usable = mobile ? list.filter((id) => !isClipAction(id)) : list;
-  /* 漫画把「排版 / 缩略图 / 书签」提到最前：手机上只有 3 个名额，排版被挤进
-     ⋮ 等于没有；桌面上也照这个顺序，两端看到的是同一排图标。 */
-  const lead: HeaderActionId[] = manga ? MANGA_LEAD_ACTIONS.filter((id) => usable.includes(id)) : [];
-  const rest = usable.filter((id) => !lead.includes(id));
-  /* 手机上 PDF 的「识别」是主功能，默认顺序却排在导出之后——前三颗永远
-     轮不到它，扫描件在手机上就只剩 ⋮ 里一条。提到最前，其余仍按用户顺序。 */
-  const prioritized: HeaderActionId[] =
-    mobile && pdf && rest.includes('ocr') ? ['ocr', ...rest.filter((id) => id !== 'ocr')] : rest;
-  return mobile ? [...lead, ...prioritized].slice(0, 3) : [...lead, ...prioritized];
+  return mobile ? usable.slice(0, 3) : usable;
 }
 
 /** ⋮ 里的：显式隐藏的 + 移动端被名额挤出去的（不含这台设备不提供的） */

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { ocrBarHtml } from '../src/view/ocr-bar';
 import { ttsBarHtml } from '../src/view/tts-bar';
 import { KEY_COMMANDS } from '../src/shell/render/settings';
-import { headerActionsFor } from '../src/view/header-actions';
+import { headerActionsFor, headerOverflowFor } from '../src/view/header-actions';
 import { ocrEngineChoices } from '../src/data/settings';
 import { ocrRedoNeedsConfirm } from '../src/shell/pdf-ocr';
 
@@ -22,8 +22,9 @@ describe('认过的页重认要先问一句', () => {
 });
 
 describe('手机上找得到 PDF 识别', () => {
-  it('手机头栏把识别排进前三颗', () => {
-    expect(headerActionsFor(true, null, true).slice(0, 3)).toContain('ocr');
+  it('手机头栏前三颗统一为目录 / 版式 / 搜索，识别收进 ⋮', () => {
+    expect(headerActionsFor(true, null, true)).toEqual(['toc', 'type', 'search']);
+    expect(headerOverflowFor(true, null, true)).toContain('ocr');
   });
 
   it('手机上不列要连电脑的外部 OCR 服务', () => {

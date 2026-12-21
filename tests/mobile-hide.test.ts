@@ -82,8 +82,8 @@ describe('动作清单：手机上去掉两项', () => {
       expect(shown, id).not.toContain(id);
       expect(overflow, id).not.toContain(id);
     }
-    /* 名额让给还能用的：目录 / 搜索 / 书签之后直接是排版 */
-    expect(overflow[0]).toBe('type');
+    /* 名额让给还能用的：目录 / 版式 / 搜索之后是书签 */
+    expect(overflow[0]).toBe('mark');
   });
 
   it('用户自己排过序、把并排放到第一位：手机上仍然不出现', () => {
@@ -99,9 +99,9 @@ describe('动作清单：手机上去掉两项', () => {
   it('桌面端：默认清单与顺序原样', () => {
     expect(headerActionsFor(false)).toEqual([
       'toc',
+      'type',
       'search',
       'mark',
-      'type',
       'history',
       'para',
       'paraBook',

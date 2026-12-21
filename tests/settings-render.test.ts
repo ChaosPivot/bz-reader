@@ -224,8 +224,8 @@ describe('设置页渲染', () => {
     const group = out.slice(start, end < 0 ? undefined : end);
     const slots = [...group.matchAll(/<span class="bzs-hicon" data-icon="([^"]+)"><\/span>/g)].map((m) => m[1]);
     expect(slots).toHaveLength(16);
-    /* 顺序跟动作表一致：第一行是目录（list），第二行是搜索 */
-    expect(slots.slice(0, 3)).toEqual(['list', 'search', 'bookmark']);
+    /* 顺序跟动作表一致：第一行是目录（list），第二行是版式（type），第三行是搜索 */
+    expect(slots.slice(0, 3)).toEqual(['list', 'type', 'search']);
     /* 图标名直接从动作表取，不在设置页另抄一份 */
     for (const id of ['para', 'paraBook', 'tts', 'bookmap', 'guide', 'immersive', 'library']) {
       expect(out, id).toContain(`data-icon="${headerActionSpec(id as HeaderActionId).icon}"`);

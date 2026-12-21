@@ -530,10 +530,10 @@ function clamp(n: unknown, min: number, max: number, fallback: number): number {
  */
 export const HEADER_IDS = [
   'toc',
-  'search',
-  'mark',
   'type',
+  'search',
   'thumb',
+  'mark',
   'copy',
   'history',
   'export',

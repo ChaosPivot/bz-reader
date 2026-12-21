@@ -25,14 +25,14 @@ describe('剪藏本三颗（2026-11-13：底条改头栏 / ⋮；原文入口收
     );
     /* 「原文」已从动作里去掉：正文末尾的脚注仍保留原链接，不占一颗图标 */
     expect(ids).not.toContain('clipSource');
-    /* 别插到「目录 / 搜索 / 书签」前面——那三颗是任何一本书的前三位 */
-    expect(ids.slice(0, 3)).toEqual(['toc', 'search', 'mark']);
+    /* 别插到「目录 / 版式 / 搜索」前面——那三颗是任何一本书手机端的前三位 */
+    expect(ids.slice(0, 3)).toEqual(['toc', 'type', 'search']);
     expect(ids.indexOf('clipSave')).toBeGreaterThan(ids.indexOf('library'));
   });
 
-  it('手机剪藏本：三颗不进头栏（那 3 个名额留给目录/搜索/书签），只走 ⋮', () => {
+  it('手机剪藏本：三颗不进头栏（那 3 个名额留给目录/版式/搜索），只走 ⋮', () => {
     const shown = headerActionsFor(true, null, false, true, true);
-    expect(shown).toEqual(['toc', 'search', 'mark']);
+    expect(shown).toEqual(['toc', 'type', 'search']);
     const overflow = headerOverflowFor(true, null, false, true, true);
     expect(overflow).toEqual(
       expect.arrayContaining(['clipSave', 'clipNote', 'clipPanel']),
@@ -79,7 +79,7 @@ describe('剪藏本三颗（2026-11-13：底条改头栏 / ⋮；原文入口收
   });
 
   it('手机上「生成摘要」也只走 ⋮，不占那 3 个名额', () => {
-    expect(headerActionsFor(true, null, false, true, true)).toEqual(['toc', 'search', 'mark']);
+    expect(headerActionsFor(true, null, false, true, true)).toEqual(['toc', 'type', 'search']);
     expect(headerOverflowFor(true, null, false, true, true)).toContain('clipSummary');
   });
 
@@ -89,16 +89,16 @@ describe('剪藏本三颗（2026-11-13：底条改头栏 / ⋮；原文入口收
 });
 
 describe('headerActionIds', () => {
-  it('移动端 3 颗（横向像素最贵）', () => {
-    expect(headerActionIds(true)).toEqual(['toc', 'search', 'mark']);
+  it('移动端 3 颗（横向像素最贵）：目录 / 版式 / 搜索', () => {
+    expect(headerActionIds(true)).toEqual(['toc', 'type', 'search']);
   });
 
   it('桌面端默认十二颗（菜单里的功能都能摆出来，由用户自己收）', () => {
     expect(headerActionIds(false)).toEqual([
       'toc',
+      'type',
       'search',
       'mark',
-      'type',
       'history',
       'para',
       'paraBook',
@@ -110,8 +110,38 @@ describe('headerActionIds', () => {
     ]);
   });
 
-  it('两端的顺序一致：目录 → 搜索 → 书签 永远在最前', () => {
+  it('两端的顺序一致：目录 → 版式 → 搜索 永远在最前', () => {
     expect(headerActionIds(false).slice(0, 3)).toEqual(headerActionIds(true));
+  });
+});
+
+describe('移动端默认前三颗：目录 / 版式 / 搜索（漫画：目录 / 版式 / 缩略图）', () => {
+  it('EPUB / TXT：默认前三颗是 目录 / 版式 / 搜索', () => {
+    expect(headerActionsFor(true, null)).toEqual(['toc', 'type', 'search']);
+    expect(headerActionIds(true)).toEqual(['toc', 'type', 'search']);
+  });
+
+  it('PDF：默认前三颗同样是 目录 / 版式 / 搜索，识别收进 ⋮', () => {
+    const shown = headerActionsFor(true, null, true);
+    expect(shown).toEqual(['toc', 'type', 'search']);
+    expect(headerOverflowFor(true, null, true)).toContain('ocr');
+    expect(shown).not.toContain('ocr');
+  });
+
+  it('漫画：默认前三颗是 目录 / 版式 / 缩略图，搜索仍不出现', () => {
+    const shown = headerActionsFor(true, null, false, true, false, true);
+    expect(shown).toEqual(['toc', 'type', 'thumb']);
+    expect(headerOverflowFor(true, null, false, true, false, true)).not.toContain('search');
+    expect(availableActions(false, false, false, true)).not.toContain('search');
+  });
+
+  it('剪藏本：前三颗仍是 目录 / 版式 / 搜索，剪藏动作只走 ⋮', () => {
+    expect(headerActionsFor(true, null, false, true, true)).toEqual(['toc', 'type', 'search']);
+  });
+
+  it('用户自己排过顺序时仍以用户顺序优先', () => {
+    const c = cfg(['mark', 'history']);
+    expect(headerActionsFor(true, c)).toEqual(['mark', 'history', 'toc']);
   });
 });
 
@@ -177,9 +207,9 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
   it('桌面十二颗、移动三颗（与默认一致）', () => {
     expect(headerActionsFor(false, cfg())).toEqual([
       'toc',
+      'type',
       'search',
       'mark',
-      'type',
       'history',
       'para',
       'paraBook',
@@ -189,7 +219,7 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
       'immersive',
       'library',
     ]);
-    expect(headerActionsFor(true, cfg())).toEqual(['toc', 'search', 'mark']);
+    expect(headerActionsFor(true, cfg())).toEqual(['toc', 'type', 'search']);
   });
 
   it('自定义顺序生效，未列出的按默认顺序补在后面', () => {
@@ -197,8 +227,8 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
       'para',
       'mark',
       'toc',
-      'search',
       'type',
+      'search',
       'history',
       'paraBook',
       'tts',
@@ -219,7 +249,7 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
     /* 手机上并排与对照书籍不出现，⋮ 里也不留——留一条点了没反应的条目
        比没有更糟。朗读换成音频播放后手机可用，不再收。 */
     expect(headerOverflowFor(true, cfg())).toEqual([
-      'type',
+      'mark',
       'history',
       'tts',
       'bookmap',
@@ -232,9 +262,9 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
   it('不认识的 id 被忽略', () => {
     expect(headerActionsFor(false, cfg(['bogus', 'toc']))).toEqual([
       'toc',
+      'type',
       'search',
       'mark',
-      'type',
       'history',
       'para',
       'paraBook',
@@ -261,8 +291,8 @@ describe('headerActionsFor：排序、隐藏与移动端上限', () => {
  * 漫画（2026-11-22 二轮）：排版进面板、缩略图复用头栏，其余收进 ⋮。
  *
  * 第一版把缩放 / 翻页 / 阅读方式做成画面里的悬浮工具条，被作者否掉。
- * 现在的分工和 PDF 一致：排版只在头栏那颗「排版」图标里，缩略图一颗，
- * 手机上前三颗就是 排版 / 缩略图 / 书签，放不下的照旧进 ⋮。
+ * 现在的分工和 PDF 一致：排版只在头栏那颗「排版」图标里，缩略图一颗。
+ * 2026-12-21 起手机前三颗统一走默认顺序（目录 / 版式 / 缩略图）；搜索仍隐藏。
  */
 describe('漫画头栏', () => {
   it('缩略图对漫画也开放，导出 / 复制 / 识别仍只属于 PDF', () => {
@@ -280,20 +310,20 @@ describe('漫画头栏', () => {
     }
   });
 
-  it('手机上漫画的前三颗是 排版 / 缩略图 / 书签（排版不能被挤进 ⋮）', () => {
-    expect(headerActionsFor(true, null, false, true, false, true)).toEqual(['type', 'thumb', 'mark']);
+  it('手机上漫画的前三颗是 目录 / 版式 / 缩略图（搜索隐藏后顺位落到缩略图）', () => {
+    expect(headerActionsFor(true, null, false, true, false, true)).toEqual(['toc', 'type', 'thumb']);
   });
 
-  it('桌面上这三颗也排在最前，其余按用户顺序跟后面', () => {
+  it('桌面上也按同一份默认顺序：目录 / 版式 / 缩略图在最前', () => {
     const ids = headerActionsFor(false, null, false, false, false, true);
-    expect(ids.slice(0, 3)).toEqual(['type', 'thumb', 'mark']);
+    expect(ids.slice(0, 3)).toEqual(['toc', 'type', 'thumb']);
     expect(ids).not.toContain('search');
   });
 
-  it('EPUB / PDF 完全不受影响', () => {
+  it('EPUB / PDF 的前三颗与其它书一致', () => {
     expect(availableActions(false, false, false, false)).not.toContain('thumb');
-    expect(headerActionsFor(true, null, false, true)).toEqual(['toc', 'search', 'mark']);
-    expect(headerActionsFor(false, null, true).slice(0, 4)).toEqual(['toc', 'search', 'mark', 'type']);
+    expect(headerActionsFor(true, null, false, true)).toEqual(['toc', 'type', 'search']);
+    expect(headerActionsFor(false, null, true).slice(0, 4)).toEqual(['toc', 'type', 'search', 'thumb']);
   });
 });
 
@@ -307,14 +337,14 @@ describe('PDF 专属动作', () => {
     expect(ids).toEqual(headerActionIds(false));
   });
 
-  it('PDF 里四颗都在，且排在排版之后', () => {
+  it('PDF 里四颗都在，且在 目录 / 版式 / 搜索 之后', () => {
     const ids = headerActionsFor(false, null, true);
     expect(ids.slice(0, 8)).toEqual([
       'toc',
-      'search',
-      'mark',
       'type',
+      'search',
       'thumb',
+      'mark',
       'copy',
       'history',
       'export',

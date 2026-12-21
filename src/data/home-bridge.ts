@@ -1,8 +1,12 @@
 /**
  * bz home 门面（data/home-bridge.ts）
  *
- * 与 bz review 同一套判据：插件实例在 = 已启用；宿主清单 / 启用名单里有
+ * 与 bz review 同一套判据：插件实例在 = 已启用；宿主清单里有
  * = 已安装未启用；都没有 = 未安装。只读宿主内部对象，不触发加载。
+ *
+ * 不认启用名单（community-plugins.json）：插件目录删掉后名单里的旧 id
+ * 可能残留，凭它会把没装的插件误报成「已安装未启用」（2026-12-21 实测）；
+ * 插件加载失败 / 正重启时清单仍在，本来就能认出「已安装未启用」。
  *
  * 「打开上岛设置」是 bz home 0.2 起才有的能力，按 typeof 逐项判，
  * 老版本就藏起按钮，不拿版本号猜。
@@ -20,7 +24,6 @@ type HomeApp = {
     getPlugin?: (id: string) => unknown;
     plugins?: Record<string, unknown>;
     manifests?: Record<string, { version?: string }>;
-    enabledPlugins?: Set<string> | string[];
   };
 };
 
@@ -47,15 +50,8 @@ export function homeInstallState(app: App | null | undefined): HomeInstallState 
   if (!app) return 'missing';
   if (homePluginInstance(app)) return 'enabled';
   const plugins = pluginsOf(app);
-  /* manifest 在、实例不在，就是装了没启用 */
+  /* manifest 在、实例不在，就是装了没启用（禁用或加载失败） */
   if (plugins?.manifests?.[HOME_PLUGIN_ID]) return 'disabled';
-  /* 启用名单里有、但没加载起来（加载失败 / 正重启）也算已安装未启用 */
-  const enabled = plugins?.enabledPlugins;
-  if (Array.isArray(enabled)) {
-    if (enabled.includes(HOME_PLUGIN_ID)) return 'disabled';
-  } else if (enabled && typeof enabled.has === 'function') {
-    if (enabled.has(HOME_PLUGIN_ID)) return 'disabled';
-  }
   return 'missing';
 }
 

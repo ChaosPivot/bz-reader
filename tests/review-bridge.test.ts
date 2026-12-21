@@ -57,9 +57,14 @@ describe('reviewInstallState：未安装 / 已安装未启用 / 已启用', () =
     expect(reviewInstallState(app)).toBe('disabled');
   });
 
-  it('启用名单里有、但没加载起来（加载失败 / 正重启）= 已安装未启用', () => {
+  it('启用名单里残留名字、但清单里没有（已卸载）= 未安装', () => {
     const app = { plugins: { plugins: {}, manifests: {}, enabledPlugins: new Set(['bz-review']) } } as any;
-    expect(reviewInstallState(app)).toBe('disabled');
+    expect(reviewInstallState(app)).toBe('missing');
+  });
+
+  it('启用名单是数组时残留也不算已安装', () => {
+    const app = { plugins: { plugins: {}, manifests: {}, enabledPlugins: ['bz-review'] } } as any;
+    expect(reviewInstallState(app)).toBe('missing');
   });
 
   it('宿主里什么都没有 = 未安装', () => {

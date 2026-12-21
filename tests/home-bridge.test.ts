@@ -46,16 +46,18 @@ describe('homeInstallState：未安装 / 已安装未启用 / 已启用', () => 
     expect(homeInstallState(app)).toBe('disabled');
   });
 
-  it('启用名单里有、但没加载起来（加载失败 / 正重启）= 已安装未启用', () => {
+  /* 2026-12-21：插件目录删了、community-plugins.json 里的名字没清干净，
+     启用名单会残留一个已卸载插件的 id——不能凭它说「已安装」。 */
+  it('启用名单里残留名字、但清单里没有（已卸载）= 未安装', () => {
     const app = {
       plugins: { plugins: {}, manifests: {}, enabledPlugins: new Set(['bz-home']) },
     } as any;
-    expect(homeInstallState(app)).toBe('disabled');
+    expect(homeInstallState(app)).toBe('missing');
   });
 
-  it('启用名单是数组时也认', () => {
+  it('启用名单是数组时残留也不算已安装', () => {
     const app = { plugins: { plugins: {}, manifests: {}, enabledPlugins: ['bz-home'] } } as any;
-    expect(homeInstallState(app)).toBe('disabled');
+    expect(homeInstallState(app)).toBe('missing');
   });
 
   it('宿主里什么都没有 = 未安装', () => {

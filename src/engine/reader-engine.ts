@@ -280,6 +280,15 @@ export interface ReaderEngine {
   highlightQuery?(kw: string, locator?: string): void;
   setAnnotations(list: HostAnnotation[]): void;
   clearSelection(): void;
+  /**
+   * PDF / 漫画：进入或退出「画框」模式，返回切换之后是否处于模式中。
+   *
+   * 桌面有 Shift+拖动，手机没有 Shift、拖动又要留给滚动/翻页，
+   * 所以手机上靠菜单显式进入：进入后拖一块就画完并自动退出，轻点页面也退出。
+   */
+  toggleFrameSelect?(): boolean;
+  /** PDF / 漫画：退出画框模式（Esc 等）；不在模式中时是空操作 */
+  cancelFrameSelect?(): void;
   refreshTheme(): void;
   applyPrefs(prefs: ReaderPrefs): void;
   pulseAt(cfi: string): Promise<void>;

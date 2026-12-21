@@ -18,6 +18,7 @@ import {
   filterCss,
   fitScale,
   mangaLocator,
+  mangaRectLocator,
   naturalCompare,
   panelOrder,
   parseMangaLocator,
@@ -232,6 +233,27 @@ describe('定位串：锚在原图序号上，拆页 / 分格都不改存档', (
     expect(parseMangaLocator('pdf/3/1-2')).toBeNull();
     expect(parseMangaLocator('manga/-1')).toBeNull();
     expect(parseMangaLocator('manga/abc')).toBeNull();
+  });
+  it('画框矩形：manga/<页>/r= 往返，口径与 PDF 框选一致（四位小数）', () => {
+    const loc = mangaRectLocator(5, { left: 0.1, top: 0.2, width: 0.3, height: 0.4 });
+    expect(loc).toBe('manga/5/r=0.1000,0.2000,0.3000,0.4000');
+    expect(parseMangaLocator(loc)).toEqual({
+      page: 5,
+      panel: -1,
+      rect: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 },
+    });
+  });
+  it('画框矩形越界会被夹回页内；零宽 / 缺项 / 非数字一律不认', () => {
+    const loc = mangaRectLocator(0, { left: 0.8, top: 0.9, width: 0.5, height: 0.5 });
+    const parsed = parseMangaLocator(loc);
+    expect(parsed?.rect?.left).toBeCloseTo(0.8);
+    expect(parsed?.rect?.width).toBeCloseTo(0.2);
+    expect(parsed?.rect?.height).toBeCloseTo(0.1);
+    expect(parseMangaLocator('manga/3/r=0.1,0.1,0,0.2')).toBeNull();
+    expect(parseMangaLocator('manga/3/r=0.1,0.2,0.3')).toBeNull();
+    expect(parseMangaLocator('manga/3/r=a,b,c,d')).toBeNull();
+    /* 兼容原来的分格定位串 */
+    expect(parseMangaLocator('manga/3/2')).toEqual({ page: 3, panel: 2 });
   });
 });
 

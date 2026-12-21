@@ -12,6 +12,7 @@
  * 只做纯计算，不碰 store、不碰 DOM。
  * ============================================================ */
 import { parsePdfLocator } from '../engine/pdf/locator';
+import { parseMangaLocator } from '../engine/manga/layout';
 
 /** 划线列表的排法：按时间 / 按原文 */
 export type MarkSort = 'time' | 'text';
@@ -36,7 +37,8 @@ const EPUB_PREFIX = 'epubcfi(';
  *      永远排在短划线后面；只取起点。
  *   2. 方括号里是元素 id（`[c01]`），里面的数字跟「第几段」无关，
  *      先剔掉再抽数字。
- *   3. PDF 的页与页内字符起点直接给键，和 EPUB 那一套不混。
+ *   3. PDF 的页与页内字符起点直接给键，和 EPUB 那一套不混；
+ *      漫画同理，按原图序号（1 基）排。
  *
  * 认不出来返回 null：调用方把这些条目排到最后，再按添加时间兜底。
  */
@@ -45,7 +47,10 @@ export function locatorOrderKey(locator: string | undefined): number[] | null {
   if (!s) return null;
   if (!s.startsWith(EPUB_PREFIX)) {
     const pdf = parsePdfLocator(s);
-    return pdf ? [pdf.page, pdf.start] : null;
+    if (pdf) return [pdf.page, pdf.start];
+    /* 漫画（含画框批注）：`manga/<原图序号>[/…]`，页内顺序按落笔先后兜底 */
+    const manga = parseMangaLocator(s);
+    return manga ? [manga.page + 1, manga.panel] : null;
   }
   let inner = s.slice(EPUB_PREFIX.length);
   if (inner.endsWith(')')) inner = inner.slice(0, -1);

@@ -27,13 +27,17 @@ import {
   effectiveFit,
   filterCss,
   fitScale,
+  mangaRectLocator,
   mangaLocator,
+  normalizeMangaRect,
   panelOrder,
+  parseMangaLocator,
   screenOfPage,
   turnScreen,
   type MangaDirection,
   type MangaFit,
   type MangaPage,
+  type MangaRectArea,
   type MangaScreen,
   type PanelRect,
   type SpreadOptions,
@@ -50,6 +54,7 @@ import { autoTone, type MangaFlow, type MangaPrefs, type MangaViewState } from '
 import { anchoredBelowRightIn } from '../../shell/anchored-style';
 import { t, type MsgKey } from '../../i18n';
 import { clickTurns, mangaTapDirection, turnReady, wheelPixels, wheelTurn } from './gesture';
+import type { Rect, SelectionInfo } from '../host';
 
 export interface MangaViewHooks {
   /** 位置变了：cfi 是 `manga/<原图序号>/<分格序号>` */
@@ -72,6 +77,10 @@ export interface MangaViewHooks {
   hasLayoutOverride?: () => boolean;
   /** 点了「恢复设置页排版」：由宿主清本书快照并套回全局默认 */
   onResetLayout?: () => void;
+  /** 画框松手 / 选区作废（与 PDF 的 onSelect 同形，reader-view 直接接） */
+  onSelect?: (info: SelectionInfo | null, opts?: { release?: boolean }) => void;
+  /** 点了页上已有的画框批注：贴着框的位置弹工具条 */
+  onAnnotTap?: (info: { cfiRange: string; anchor: Rect }) => void;
 }
 
 /**
@@ -212,6 +221,18 @@ export class MangaView {
   private rendering = false;
   /** 渲染期间收到重排请求：这一轮走完再排，别开出两轮并发 render */
   private rebuildQueued = false;
+  /** 画框批注（2026-12-21）：定位串 + 页内矩形（相对整页比例）+ 颜色 */
+  private annotations: Array<{ locator: string; page: number; rect: MangaRectArea; color: string }> = [];
+  /** 画框模式：手机没有 Shift，由阅读页菜单进入；拖完或轻点自动退出 */
+  private frameMode = false;
+  private frameStart: {
+    cell: Cell;
+    pointerId: number;
+    x: number;
+    y: number;
+    fromMode: boolean;
+    box: HTMLDivElement | null;
+  } | null = null;
 
   constructor(container: HTMLElement, archive: MangaSource, prefs: MangaPrefs, input: MangaInput, hooks: MangaViewHooks) {
     this.archive = archive;
@@ -303,6 +324,10 @@ export class MangaView {
     this.rendering = true;
     try {
       const flow = this.prefs.flow;
+      /* 重搭 DOM 前作废正在拖的框，免得引用到已经被换掉的 cell */
+      const pendingFrame = this.frameStart;
+      this.frameStart = null;
+      pendingFrame?.box?.remove();
       this.film.replaceChildren();
       this.panelLayer.replaceChildren();
       this.cells.clear();
@@ -371,6 +396,8 @@ export class MangaView {
   ): Promise<Cell | null> {
     const wrap = el('div', 'bzr-manga-cell');
     wrap.dataset.half = half;
+    /* 画框手势按格找页号：0 基，和定位串里的原图序号同一口径 */
+    wrap.dataset.page = String(page);
     wrap.classList.toggle('is-paired', paired);
     const img = el('img', 'bzr-manga-img');
     img.alt = '';
@@ -398,6 +425,7 @@ export class MangaView {
       if (this.destroyed) return null;
       this.paintCell(cell, url);
     }
+    this.paintAnnotations(cell);
     return cell;
   }
 
@@ -1062,6 +1090,219 @@ export class MangaView {
     this.rebuild();
   }
 
+  /* ─────────────── 画框批注 ─────────────── */
+
+  /**
+   * 进入或退出画框模式；返回切换后是否在模式中。
+   *
+   * 手机没有 Shift，拖动默认又要留给滚动 / 翻页 / 长按偷看，所以由阅读页
+   * 菜单显式进入；画完一块或轻点页面自动退出。桌面同样可用，另保留鼠标
+   * Shift+拖（和 PDF 文字页的框选一致）。
+   */
+  toggleFrameSelect(): boolean {
+    if (this.destroyed) return false;
+    if (this.frameMode) {
+      this.cancelFrameSelect();
+      return false;
+    }
+    this.clearHold();
+    this.closeLayoutPanel();
+    this.clearPendingBoxes();
+    this.frameMode = true;
+    this.root.classList.add('is-frame-mode');
+    return true;
+  }
+
+  /** 退出画框模式（轻点页面 / Esc）；只收掉正在拖的框，不动松手后的预览 */
+  cancelFrameSelect(): void {
+    this.frameMode = false;
+    this.root.classList.remove('is-frame-mode');
+    const start = this.frameStart;
+    this.frameStart = null;
+    start?.box?.remove();
+  }
+
+  private clearPendingBoxes(): void {
+    this.root.querySelectorAll('.bzr-manga-box.is-pending').forEach((node) => node.remove());
+  }
+
+  /** 宿主把全书标注灌进来：只认 `manga/<页>/r=…` 的矩形，别的跳过 */
+  setAnnotations(list: ReadonlyArray<{ cfiRange?: string; color?: string }>): void {
+    const next: Array<{ locator: string; page: number; rect: MangaRectArea; color: string }> = [];
+    const placed = new Set<string>();
+    for (const item of list ?? []) {
+      const locator = String(item?.cfiRange ?? '');
+      const target = parseMangaLocator(locator);
+      if (!target?.rect) continue;
+      next.push({ locator, page: target.page, rect: target.rect, color: item.color || '' });
+      placed.add(locator);
+    }
+    this.annotations = next;
+    /* 刚落的线已经有了正式矩形，对应的虚线预览功成身退（和 PDF 同一时机） */
+    this.root.querySelectorAll<HTMLElement>('.bzr-manga-box.is-pending').forEach((node) => {
+      const loc = node.dataset.locator;
+      if (loc && placed.has(loc)) node.remove();
+    });
+    for (const cell of this.screenCells) this.paintAnnotations(cell);
+  }
+
+  clearSelection(): void {
+    const start = this.frameStart;
+    this.frameStart = null;
+    start?.box?.remove();
+    this.root.querySelectorAll('.bzr-manga-box').forEach((node) => node.remove());
+    this.hooks.onSelect?.(null);
+  }
+
+  /** 把落在这一页的批注画进格子；拆半时按左 / 右半换算可见部分 */
+  private paintAnnotations(cell: Cell): void {
+    if (!cell?.wrap) return;
+    cell.wrap.querySelectorAll('.bzr-manga-annot').forEach((node) => node.remove());
+    for (const a of this.annotations) {
+      if (a.page !== cell.page) continue;
+      const style = annotCellStyle(a.rect, cell.half);
+      if (!style) continue;
+      const mark = el('div', 'bzr-manga-annot');
+      mark.dataset.locator = a.locator;
+      mark.style.cssText =
+        `left:${style.left}%;top:${style.top}%;width:${style.width}%;height:${style.height}%`;
+      if (a.color) mark.style.background = a.color;
+      mark.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        /* 刚框完 / 刚拖过补发的 click：吞掉，别顺手打开批注或翻页 */
+        if (this.suppressClick) {
+          this.suppressClick = false;
+          return;
+        }
+        if (this.frameMode) return;
+        const r = mark.getBoundingClientRect();
+        this.hooks.onAnnotTap?.({
+          cfiRange: a.locator,
+          anchor: { left: r.left, top: r.top, width: r.width, height: r.height },
+        });
+      });
+      cell.wrap.appendChild(mark);
+    }
+  }
+
+  private beginFrame(ev: PointerEvent, fromMode: boolean): boolean {
+    const target = ev.target as HTMLElement | null;
+    const wrap = target?.closest?.('.bzr-manga-cell') as HTMLElement | null;
+    if (!wrap) {
+      /* 画框模式里点到页外空白：等于轻点退出，别顺手翻页 */
+      if (fromMode) {
+        this.suppressClick = true;
+        this.cancelFrameSelect();
+      }
+      return false;
+    }
+    /* 第二根手指按下来不算新框，免得把正在拖的那一块顶掉 */
+    if (this.frameStart) return false;
+    const cell =
+      this.screenCells.find((item) => item.wrap === wrap) ??
+      this.cells.get(Number(wrap.dataset.page));
+    if (!cell) return false;
+    this.clearHold();
+    this.suppressClick = false;
+    this.clearPendingBoxes();
+    try { this.stage.setPointerCapture(ev.pointerId); } catch { /* 合成事件没有指针 id */ }
+    this.frameStart = {
+      cell,
+      pointerId: ev.pointerId,
+      x: ev.clientX,
+      y: ev.clientY,
+      fromMode,
+      box: null,
+    };
+    if (ev.cancelable) ev.preventDefault();
+    return true;
+  }
+
+  private moveFrame(ev: PointerEvent): void {
+    const s = this.frameStart;
+    if (!s || this.destroyed) return;
+    if (ev.pointerId !== undefined && s.pointerId !== undefined && ev.pointerId !== s.pointerId) return;
+    const dx = ev.clientX - s.x;
+    const dy = ev.clientY - s.y;
+    if (!s.box) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      s.box = el('div', 'bzr-manga-box');
+      s.cell.wrap.appendChild(s.box);
+    }
+    if (ev.cancelable) ev.preventDefault();
+    const wrapBox = s.cell.wrap.getBoundingClientRect();
+    if (wrapBox.width <= 0 || wrapBox.height <= 0) return;
+    const x0 = clamp(Math.min(s.x, ev.clientX) - wrapBox.left, 0, wrapBox.width);
+    const y0 = clamp(Math.min(s.y, ev.clientY) - wrapBox.top, 0, wrapBox.height);
+    const x1 = clamp(Math.max(s.x, ev.clientX) - wrapBox.left, 0, wrapBox.width);
+    const y1 = clamp(Math.max(s.y, ev.clientY) - wrapBox.top, 0, wrapBox.height);
+    s.box.style.cssText =
+      `left:${(x0 / wrapBox.width) * 100}%;top:${(y0 / wrapBox.height) * 100}%;` +
+      `width:${((x1 - x0) / wrapBox.width) * 100}%;height:${((y1 - y0) / wrapBox.height) * 100}%`;
+  }
+
+  private finishFrame(ev: PointerEvent): void {
+    const s = this.frameStart;
+    if (!s) return;
+    if (ev.pointerId !== undefined && s.pointerId !== undefined && ev.pointerId !== s.pointerId) return;
+    this.frameStart = null;
+    this.clearHold();
+    try { this.stage.releasePointerCapture(ev.pointerId); } catch { /* 同上 */ }
+    if (!s) return;
+    const boxEl = s.box;
+    this.suppressClick = true;
+    if (s.fromMode) this.cancelFrameSelect();
+    if (!boxEl) {
+      /* 轻点（没拖）就是退出，别顺手翻页 / 点开批注 */
+      return;
+    }
+    const wrapBox = s.cell.wrap.getBoundingClientRect();
+    const rect = boxEl.getBoundingClientRect();
+    if (wrapBox.width <= 0 || wrapBox.height <= 0 || rect.width < 8 || rect.height < 8) {
+      boxEl.remove();
+      return;
+    }
+    const cellLeft = clamp((rect.left - wrapBox.left) / wrapBox.width, 0, 1);
+    const cellTop = clamp((rect.top - wrapBox.top) / wrapBox.height, 0, 1);
+    const cellW = clamp(rect.width / wrapBox.width, 0, 1 - cellLeft);
+    const cellH = clamp(rect.height / wrapBox.height, 0, 1 - cellTop);
+    /* 拆半格只露出整页的一半：格子里的比例换算回整页比例，存档锚在原图上 */
+    let left = cellLeft;
+    let width = cellW;
+    if (s.cell.half === 'left') {
+      left = cellLeft / 2;
+      width = cellW / 2;
+    } else if (s.cell.half === 'right') {
+      left = 0.5 + cellLeft / 2;
+      width = cellW / 2;
+    }
+    const norm = normalizeMangaRect({ left, top: cellTop, width, height: cellH });
+    if (norm.width <= 0.001 || norm.height <= 0.001) {
+      boxEl.remove();
+      return;
+    }
+    const locator = mangaRectLocator(s.cell.page, norm);
+    /* 松手后虚线框留着，用户得看得见自己框了哪一块；落线后由 setAnnotations 换掉 */
+    boxEl.classList.add('is-pending');
+    boxEl.dataset.locator = locator;
+    const group = [...this.archive.groups]
+      .reverse()
+      .find((item) => item.page <= s.cell.page);
+    this.hooks.onSelect?.(
+      {
+        text: '',
+        cfiRange: locator,
+        chapterIndex: s.cell.page,
+        anchor: boxRect(rect),
+        bounds: boxRect(rect),
+        region: { page: s.cell.page + 1, ...norm },
+        chapterTitle: group ? group.label : t('pdf.label.page', { n: s.cell.page + 1 }),
+      },
+      { release: true },
+    );
+  }
+
   /* ─────────────── 回调 ─────────────── */
 
   private emitRelocate(): void {
@@ -1132,6 +1373,11 @@ export class MangaView {
 
   private bind(): void {
     this.stage.addEventListener('click', (ev) => {
+      /* 画框模式里的单击：pointerup 已经退出模式（轻点退出）；这里兜底不翻页 */
+      if (this.frameMode) {
+        this.suppressClick = false;
+        return;
+      }
       /* 刚翻过页 / 刚拖过：浏览器随后补发的 click 不能再翻一页 */
       if (this.suppressClick) {
         this.suppressClick = false;
@@ -1154,7 +1400,10 @@ export class MangaView {
       if (!dir) return;
       this.hooks.onTurn(dir);
     });
-    this.stage.addEventListener('dblclick', () => this.zoomBy(ZOOM_STEP));
+    this.stage.addEventListener('dblclick', () => {
+      if (this.frameMode) return;
+      this.zoomBy(ZOOM_STEP);
+    });
     this.stage.addEventListener('wheel', (ev) => {
       /* Ctrl/⌘ + 滚轮统一放大看图（含连续排版）：拦掉默认行为，别把整个界面缩放。
          触控板捏合会以很小的 delta 连发几十个事件，一事件一档会直接顶到
@@ -1197,6 +1446,14 @@ export class MangaView {
       this.hooks.onTurn(res.dir);
     }, { passive: false });
     this.stage.addEventListener('pointerdown', (ev) => {
+      /* 画框模式（菜单进入）或鼠标 Shift+拖：这一下是框选，不走翻页 / 拖动 / 长按偷看 */
+      const fromMode = this.frameMode;
+      const shiftFrame = !fromMode && ev.pointerType === 'mouse' && ev.shiftKey;
+      if (fromMode || shiftFrame) {
+        if (ev.button !== 0) return;
+        this.beginFrame(ev, fromMode);
+        return;
+      }
       this.dragStart = { x: ev.clientX, y: ev.clientY, px: this.pan.x, py: this.pan.y };
       this.suppressClick = false;
       /* 手指移出舞台时也要收得到 up：不捕获就会丢这一段拖动 */
@@ -1210,6 +1467,10 @@ export class MangaView {
       }, HOLD_MS);
     });
     this.stage.addEventListener('pointermove', (ev) => {
+      if (this.frameStart) {
+        this.moveFrame(ev);
+        return;
+      }
       const d = this.dragStart;
       if (!d) return;
       const dx = ev.clientX - d.x;
@@ -1221,6 +1482,10 @@ export class MangaView {
       this.applyZoom();
     });
     this.stage.addEventListener('pointerup', (ev) => {
+      if (this.frameStart) {
+        this.finishFrame(ev);
+        return;
+      }
       const d = this.dragStart;
       this.dragStart = null;
       this.clearHold();
@@ -1244,7 +1509,14 @@ export class MangaView {
         }
       }
     });
-    this.stage.addEventListener('pointercancel', () => {
+    this.stage.addEventListener('pointercancel', (ev) => {
+      if (this.frameStart) {
+        const s = this.frameStart;
+        this.frameStart = null;
+        s.box?.remove();
+        if (s.fromMode) this.cancelFrameSelect();
+        try { this.stage.releasePointerCapture(ev.pointerId); } catch { /* 同上 */ }
+      }
       this.dragStart = null;
       this.clearHold();
     });
@@ -1301,3 +1573,40 @@ export class MangaView {
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, n));
+}
+
+function boxRect(r: { left: number; top: number; width: number; height: number }): Rect {
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/**
+ * 整页比例矩形 → 当前格子里的百分比位置。
+ *
+ * 拆半格（left / right）只露出整页的一半，且 img 是 200% 宽由 cell 裁掉
+ * 另一半：先把矩形裁到这一半，再乘以 2 换算成格内比例；完全落在另一半
+ * 就返回 null，不画这一格。
+ */
+function annotCellStyle(
+  rect: MangaRectArea,
+  half: Cell['half'],
+): { left: number; top: number; width: number; height: number } | null {
+  let left = rect.left;
+  let width = rect.width;
+  if (half === 'left') {
+    const x0 = Math.max(0, left);
+    const x1 = Math.min(0.5, left + width);
+    if (x1 <= x0) return null;
+    left = x0 * 2;
+    width = (x1 - x0) * 2;
+  } else if (half === 'right') {
+    const x0 = Math.max(0.5, left);
+    const x1 = Math.min(1, left + width);
+    if (x1 <= x0) return null;
+    left = (x0 - 0.5) * 2;
+    width = (x1 - x0) * 2;
+  }
+  return { left: left * 100, top: rect.top * 100, width: width * 100, height: rect.height * 100 };
+}

@@ -405,10 +405,62 @@ export function mangaLocator(page: number, panel?: number): string {
   return typeof panel === 'number' && panel >= 0 ? `manga/${p}/${Math.floor(panel)}` : `manga/${p}`;
 }
 
-export function parseMangaLocator(loc: string): { page: number; panel: number } | null {
-  const m = /^manga\/(\d+)(?:\/(\d+))?$/.exec(String(loc ?? ''));
+/** 漫画页内的一块矩形（画框批注）：坐标是相对整页宽高的比例 0..1 */
+export interface MangaRectArea {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** 归一到 0..1，并保证 left+width / top+height 不越界 */
+export function normalizeMangaRect(rect: MangaRectArea): MangaRectArea {
+  const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
+  const left = clamp01(rect?.left ?? 0);
+  const top = clamp01(rect?.top ?? 0);
+  let width = clamp01(rect?.width ?? 0);
+  let height = clamp01(rect?.height ?? 0);
+  if (left + width > 1) width = Math.max(0, 1 - left);
+  if (top + height > 1) height = Math.max(0, 1 - top);
+  return { left, top, width, height };
+}
+
+/** 画框定位串：`manga/<原图序号>/r=<左>,<上>,<宽>,<高>`，与 PDF 框选同一套比例口径 */
+export function mangaRectLocator(page: number, rect: MangaRectArea): string {
+  const p = Math.max(0, Math.floor(page));
+  const r = normalizeMangaRect(rect);
+  const fix = (n: number): string => n.toFixed(4);
+  return `manga/${p}/r=${fix(r.left)},${fix(r.top)},${fix(r.width)},${fix(r.height)}`;
+}
+
+export interface MangaLocatorTarget {
+  /** 原图序号，0 基 */
+  page: number;
+  /** 分格序号；没有就是 -1 */
+  panel: number;
+  /** 画框矩形；只有 `r=` 形式才有 */
+  rect?: MangaRectArea;
+}
+
+export function parseMangaLocator(loc: string): MangaLocatorTarget | null {
+  const m = /^manga\/(\d+)(?:\/(r=[^/]+|\d+))?$/.exec(String(loc ?? '').trim());
   if (!m) return null;
-  return { page: Number(m[1]), panel: m[2] === undefined ? -1 : Number(m[2]) };
+  const page = Number(m[1]);
+  if (!Number.isSafeInteger(page)) return null;
+  if (m[2] === undefined) return { page, panel: -1 };
+  if (m[2].startsWith('r=')) {
+    const nums = m[2].slice(2).split(',').map((piece) => Number(piece.trim()));
+    if (nums.length !== 4 || nums.some((n) => !Number.isFinite(n))) return null;
+    const rect = normalizeMangaRect({
+      left: nums[0],
+      top: nums[1],
+      width: nums[2],
+      height: nums[3],
+    });
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return { page, panel: -1, rect };
+  }
+  return { page, panel: Number(m[2]) };
 }
 
 /** ComicInfo.xml 的 Manga 字段：YesAndRightToLeft 才是日漫方向 */

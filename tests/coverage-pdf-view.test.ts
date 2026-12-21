@@ -498,3 +498,69 @@ describe('PDF 阅读视图', () => {
     expect(view.numPages).toBeGreaterThan(0);
   });
 });
+
+describe('PDF 画框模式（手机，2026-12-21）', () => {
+  const boxAt = (left: number, top: number, width: number, height: number): DOMRect =>
+    ({
+      left, top, width, height, right: left + width, bottom: top + height, x: left, y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  it('进入后触摸可拖框，画完自动退出；轻点退出；非画框模式触摸不接', async () => {
+    const { host, view, o } = await mounted({ getText: vi.fn(async () => 'hello world') });
+    const pageEl = host.querySelector<HTMLElement>('.bzr-pdf-page')!;
+    const scroller = host.querySelector<HTMLElement>('.bzr-pdf-scroll')!;
+    pageEl.getBoundingClientRect = () => boxAt(0, 0, 300, 400);
+    o.onSelect.mockClear();
+
+    const pev = (type: string, x: number, y: number): MouseEvent => {
+      const ev = new MouseEvent(type, {
+        bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0,
+      });
+      Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      return ev;
+    };
+
+    /* 不在画框模式：手指拖动不接框选（留给滚页 / 划词） */
+    pageEl.dispatchEvent(pev('pointerdown', 30, 40));
+    document.dispatchEvent(pev('pointerup', 30, 40));
+    expect(o.onSelect).not.toHaveBeenCalled();
+
+    expect(view.toggleFrameSelect()).toBe(true);
+    expect(scroller.classList.contains('is-frame-mode')).toBe(true);
+
+    pageEl.dispatchEvent(pev('pointerdown', 30, 40));
+    document.dispatchEvent(pev('pointermove', 180, 240));
+    const box = pageEl.querySelector<HTMLElement>('.bzr-pdf-frame')!;
+    expect(box).toBeTruthy();
+    box.getBoundingClientRect = () => boxAt(30, 40, 150, 200);
+    document.dispatchEvent(pev('pointerup', 180, 240));
+
+    expect(o.onSelect).toHaveBeenCalledTimes(1);
+    const [info, selOpts] = o.onSelect.mock.calls[0];
+    expect(info).toMatchObject({
+      text: '',
+      chapterIndex: 0,
+      region: { page: 1, left: 0.1, top: 0.1, width: 0.5, height: 0.5 },
+    });
+    expect(String(info.cfiRange)).toMatch(/^pdf\/1\/r=/);
+    expect(selOpts).toEqual({ release: true });
+    /* 画完一块自动退出，待划线预览留着等点色点 */
+    expect(scroller.classList.contains('is-frame-mode')).toBe(false);
+    expect(box.classList.contains('is-pending')).toBe(true);
+
+    /* 画框模式里轻点页面 = 退出，不上报选区 */
+    view.toggleFrameSelect();
+    pageEl.dispatchEvent(pev('pointerdown', 50, 50));
+    document.dispatchEvent(pev('pointerup', 50, 50));
+    expect(o.onSelect).toHaveBeenCalledTimes(1);
+    expect(scroller.classList.contains('is-frame-mode')).toBe(false);
+
+    /* 菜单再点一次也能进出 */
+    expect(view.toggleFrameSelect()).toBe(true);
+    expect(view.toggleFrameSelect()).toBe(false);
+    expect(scroller.classList.contains('is-frame-mode')).toBe(false);
+    view.cancelFrameSelect();
+  });
+});

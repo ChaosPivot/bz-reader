@@ -502,6 +502,14 @@ export class PdfEngineHost implements ReaderEngine {
     this.view?.clearSelection();
   }
 
+  toggleFrameSelect(): boolean {
+    return this.view?.toggleFrameSelect() ?? false;
+  }
+
+  cancelFrameSelect(): void {
+    this.view?.cancelFrameSelect();
+  }
+
   refreshTheme(): void {
     this.view?.refreshTheme();
   }

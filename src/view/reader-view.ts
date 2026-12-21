@@ -116,7 +116,7 @@ import { planHeaderVisibility, roleOf } from './header-layout';
 import { pdfActionRun, type PanelAnchor } from './pdf-actions';
 import { faultHtml, loadingHtml, type FaultDiagLine } from './reader-fault';
 import { formatOf } from '../data/book-repo';
-import { REGION_ACTS, SELECTION_ACTS, planToolbarHit, toggleMoreMenu, toolbarHtml } from '../shell/text-toolbar';
+import { onlyForRegion, SELECTION_ACTS, planToolbarHit, toggleMoreMenu, toolbarHtml } from '../shell/text-toolbar';
 import { markReviewNextDate, markReviewPlanned, refreshBookReviewMarks, reviewDueState } from '../shell/review-marks';
 import { hydrateToolbarIcons } from '../shell/toolbar-icons';
 import { can } from '../data/entitlement';
@@ -2101,6 +2101,7 @@ export class ReaderView extends ItemView {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') {
       if (this.immersive) this.toggleImmersive(false);
+      this.host.cancelFrameSelect?.();
       this.hideSelbar();
       return;
     }
@@ -2268,6 +2269,15 @@ export class ReaderView extends ItemView {
           .setTitle(t('menu.jump'))
           .setIcon('move-vertical')
           .onClick(() => this.openJump()),
+      );
+      menu.addSeparator();
+    } else {
+      /* 画框批注（2026-12-21）：手机没有 Shift，PDF / 漫画都从这里进画框模式 */
+      menu.addItem((i) =>
+        i
+          .setTitle(t('menu.frame'))
+          .setIcon('square-dashed')
+          .onClick(() => this.startFrameSelect()),
       );
       menu.addSeparator();
     }
@@ -5210,6 +5220,14 @@ export class ReaderView extends ItemView {
     this.hideSelbar();
   }
 
+  /** 菜单里的「画框批注」：进入画框模式，页面上拖出一块即可（手机也能用） */
+  private startFrameSelect(): void {
+    /* 收起还挂着的选区条子与待定框，进模式后页面上只剩要画的那一块 */
+    this.clearSelection();
+    const onT = this.host.toggleFrameSelect?.();
+    if (onT) notify(t('notice.frame.hint'));
+  }
+
   /** 选区 → 壳层载荷。划词条上的动作全靠它，必须先落这里再落标注 */
   private setSel(info: SelectionInfo): void {
     const book = this.book;
@@ -5225,10 +5243,11 @@ export class ReaderView extends ItemView {
       },
       text: info.text,
       bookId: book.id,
-      chapterTitle: this.lastChapterTitle || book.reading.position.chapterTitle || '',
+      chapterTitle: info.chapterTitle || this.lastChapterTitle || book.reading.position.chapterTitle || '',
       cfiRange: info.cfiRange,
       pdfSelection: info.pdfSelection,
       pdfRect: info.pdfRect,
+      region: info.region,
     };
   }
 
@@ -5328,7 +5347,7 @@ export class ReaderView extends ItemView {
         /* 框选没有文字（2026-11-15 定稿）：只留「划线（色点）/ 想法 / 双链 / 识别」。
            矩形的颜色从色点改（点色点即划线，落盘走 `pdf/<页>/r=…` 定位串，渲染时
            直接画矩形）。书摘 / AI / 存为名词 / 存为段落都要原文，一颗都不出现。 */
-        only: info.region ? REGION_ACTS : undefined,
+        only: onlyForRegion(info.cfiRange),
         /* 存的这本划线已经存过名词 / 段落：那两颗显示成「查看名词 / 查看段落」 */
         kbDone: kbDoneOf(saved?.kb),
         /* 已经在计划里的划线：按钮按下次复习日期显示「去复习 / 已排期」 */

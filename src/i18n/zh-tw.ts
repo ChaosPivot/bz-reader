@@ -2247,4 +2247,6 @@ export const ZH_TW: Record<MsgKey, string> = {
   'notice.import.unsupported': '[TODO] notice.import.unsupported',
   'notice.import.dropHint': '[TODO] notice.import.dropHint',
   'settings.layout.restore': '[TODO] settings.layout.restore',
+  'notice.frame.hint': '[TODO] notice.frame.hint',
+  'menu.frame': '[TODO] menu.frame',
 };

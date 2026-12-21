@@ -124,14 +124,24 @@ export const OCR_ITEM: ToolbarItem = { act: 'ocr', key: 'tool.ocr', icon: 'scan'
  */
 export const REGION_ACTS: readonly ToolbarAct[] = ['ocr', 'idea', 'bilink'];
 
-/** 定位串里带 `/r=` 的是框选矩形（`pdf/<页>/r=…`），不是文字划线 */
+/**
+ * 漫画画框（2026-12-21）：没有文字层可识别，去掉「识别」，只留想法 / 双链，
+ * 保存后同样自动补一颗删除。
+ */
+export const MANGA_REGION_ACTS: readonly ToolbarAct[] = ['idea', 'bilink'];
+
+/** 定位串里带 `/r=` 的是框选矩形（`pdf/<页>/r=…`、`manga/<页>/r=…`），不是文字划线 */
 export function isRegionLocator(cfiRange?: string | null): boolean {
   return !!cfiRange && cfiRange.includes('/r=');
 }
 
-/** 工具条的 `only`：区域框收窄，其余返回 undefined（显示全部） */
+/**
+ * 工具条的 `only`：区域框收窄，其余返回 undefined（显示全部）。
+ * 识别只在 PDF 框选出现——漫画是图片页，没有 OCR 这条路。
+ */
 export function onlyForRegion(cfiRange?: string | null): readonly ToolbarAct[] | undefined {
-  return isRegionLocator(cfiRange) ? REGION_ACTS : undefined;
+  if (!isRegionLocator(cfiRange)) return undefined;
+  return String(cfiRange).startsWith('pdf/') ? REGION_ACTS : MANGA_REGION_ACTS;
 }
 
 /**

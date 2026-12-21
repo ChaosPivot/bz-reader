@@ -949,8 +949,8 @@ function markSelection(allowRegion = false): string | null {
   const book = sel ? liveBooks().find((b) => b.id === sel.bookId) : undefined;
   if (!sel || !book) return null;
   /* 框选矩形没有字（2026-11-15）：只有「想法」能落线——矩形自带 `r=` 定位串，
-     不需要原文。双链 / 存名词 / 存段落都要把这段字交给别处，空字不落。 */
-  if (!sel.text.trim() && !(allowRegion && sel.pdfRect)) return null;
+     不需要原文；PDF 与漫画框选都走这条（pdfRect / region 有一个就算）。 */
+  if (!sel.text.trim() && !(allowRegion && (sel.pdfRect || sel.region))) return null;
   const pen = getState().pen;
   const { highlight, created } = ensureHighlight(book, {
     text: sel.text,

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DELETE_ITEM,
   KB_ITEMS,
+  MANGA_REGION_ACTS,
   MARK_ACTS,
   MORE_ACT,
   REGION_ACTS,
@@ -117,10 +118,21 @@ describe('toolbarLayout · 两种排布', () => {
      落到代码就是「只收窄区域框」，不是按书类型砍。 */
   it('onlyForRegion：区域框收窄，普通划线返回 undefined', () => {
     expect(onlyForRegion('pdf/3/r=0.1,0.2,0.3,0.4')).toEqual(REGION_ACTS);
+    expect(onlyForRegion('manga/3/r=0.1,0.2,0.3,0.4')).toEqual(MANGA_REGION_ACTS);
     expect(onlyForRegion('pdf/3/12-40')).toBeUndefined();
     expect(onlyForRegion('epubcfi(/6/4)')).toBeUndefined();
     expect(onlyForRegion('')).toBeUndefined();
     expect(isRegionLocator('pdf/3/r=0.1,0.2,0.3,0.4')).toBe(true);
+    expect(isRegionLocator('manga/3/r=0.1,0.2,0.3,0.4')).toBe(true);
+  });
+
+  it('漫画画框不带「识别」：图片页没有 OCR，只留想法 / 双链', () => {
+    const only = onlyForRegion('manga/3/r=0.1,0.2,0.3,0.4');
+    expect(only).toEqual(['idea', 'bilink']);
+    const html = toolbarHtml({ marked: true, only, acts: MARK_ACTS });
+    for (const act of ['hlidea', 'copylink', 'hldel']) expect(html, act).toContain(`data-act="${act}"`);
+    expect(html).not.toContain('data-act="hlocr"');
+    expect(html).not.toContain('data-act="hlquote"');
   });
 
   it('区域框走同一份 only：普通划线仍显示书摘 / AI / 名词 / 段落 / 复制', () => {

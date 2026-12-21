@@ -394,6 +394,7 @@ export const ZH = {
   'notice.pdf.ocrHttp': 'OCR 服务返回 {status}',
   'notice.pdf.ocrBadJson': 'OCR 服务返回的不是 JSON',
   'notice.locate.notReady': '这一页还没定位好，翻一下再试',
+  'notice.frame.hint': '在页面上拖一个框；轻点页面或按 Esc 退出',
   'notice.bookmark.toggledOn': '已加书签',
   'notice.bookmark.toggledOff': '已移除书签',
 
@@ -1548,6 +1549,8 @@ export const ZH = {
   'menu.immersive.exit': '退出沉浸',
   /* 2026-11-27：EPUB 等重排格式没有可靠页码，只能按百分比定位 */
   'menu.jump': '跳到百分比',
+  /* 2026-12-21：PDF / 漫画框选批注入口（手机没有 Shift，只能从菜单进） */
+  'menu.frame': '画框批注',
   'jump.title': '跳到',
   'jump.go': '跳转',
   'jump.invalid': '输入 0 到 100 之间的数字',

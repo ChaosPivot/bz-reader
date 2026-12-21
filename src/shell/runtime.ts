@@ -28,6 +28,8 @@ export interface SelectionPayload {
    */
   pdfSelection?: { beginIndex: number; beginOffset: number; endIndex: number; endOffset: number };
   pdfRect?: { left: number; top: number; width: number; height: number };
+  /** 框选矩形（PDF / 漫画）：没有原文的区域标注也能靠它落线 */
+  region?: { page: number; left: number; top: number; width: number; height: number };
 }
 
 export interface AiLogItem {

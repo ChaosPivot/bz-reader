@@ -1656,6 +1656,16 @@ body .view-header .clickable-icon.bzs-host-hidden {
   cursor: crosshair;
 }
 
+/* 画框模式（2026-12-21）：手机从 ⋮ 菜单进入，触摸拖动只用来框选，不滚页 / 不选字 */
+.bzr-pdf-scroll.is-frame-mode {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.bzr-pdf-scroll.is-frame-mode .textLayer {
+  user-select: none;
+}
+
 @keyframes bzr-pdf-pulse {
   0% { opacity: 0; }
   18% { opacity: 1; }
@@ -2241,6 +2251,35 @@ body.bzr-immersive .bzr-pdf-toolbar {
 .bzr-manga-cell.is-broken {
   color: var(--text-faint);
   font-size: 13px;
+}
+
+/* 画框批注（2026-12-21）：拖出来的虚线框松手后留到落线，落线后换成正式颜色矩形 */
+.bzr-manga-box {
+  position: absolute;
+  z-index: 5;
+  border: 1px dashed var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.bzr-manga-box.is-pending {
+  border-width: 2px;
+}
+
+.bzr-manga-annot {
+  position: absolute;
+  z-index: 4;
+  border-radius: 2px;
+  opacity: 0.32;
+  mix-blend-mode: multiply;
+  cursor: pointer;
+}
+
+/* 画框模式：触摸拖动交给框选，不让浏览器滚页 */
+.bzr-manga.is-frame-mode .bzr-manga-stage {
+  touch-action: none;
+  cursor: crosshair;
 }
 
 .bzr-manga-panels {

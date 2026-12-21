@@ -67,6 +67,13 @@ describe('compareMarkText', () => {
     expect(compareMarkText(mark('pdf/10/2-10'), mark('pdf/10/20-30'))).toBeLessThan(0);
   });
 
+  it('漫画（含画框批注）按原图序号排，同页退回添加时间', () => {
+    expect(locatorOrderKey('manga/2/r=0.1,0.2,0.3,0.4')).toEqual([3, -1]);
+    expect(locatorOrderKey('manga/9')).toEqual([10, -1]);
+    expect(compareMarkText(mark('manga/2/r=0.1,0.2,0.3,0.4', 9_000), mark('manga/10', 1_000))).toBeLessThan(0);
+    expect(compareMarkText(mark('manga/2/r=0.1,0.1,0.2,0.2', 2_000), mark('manga/2/r=0.5,0.5,0.2,0.2', 1_000))).toBeGreaterThan(0);
+  });
+
   it('没有定位的排在最后', () => {
     const located = mark('epubcfi(/6/4!/4/2/2,/1:0,/1:12)', 9_000);
     const orphan = mark(undefined, 1_000);

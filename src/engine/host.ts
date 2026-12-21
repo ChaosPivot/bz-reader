@@ -85,7 +85,8 @@ export class OpenCancelledError extends Error {
 }
 
 /** 一次划词：文字 + CFI 范围 + 摆浮层要用的位置 */
-export interface SelectionInfo {  text: string;
+export interface SelectionInfo {
+  text: string;
   cfiRange: string;
   chapterIndex: number;
   /** 选区第一行的矩形（备用；贴浮层现在用整段 bounds） */
@@ -93,10 +94,15 @@ export interface SelectionInfo {  text: string;
   /** 整个选区的外接矩形（判断上边放不放得下时用） */
   bounds: Rect;
   /**
-   * PDF 框选：一块矩形区域（页内比例 0..1）。文字划词时没有这个字段。
-   * 有它时 text 是空的——扫描页本来就没有文字可选。
+   * 框选：一块矩形区域（页内比例 0..1），PDF 与漫画都有。
+   * 文字划词时没有这个字段；有它时 text 是空的。
    */
   region?: { page: number; left: number; top: number; width: number; height: number };
+  /**
+   * 引擎自带的分章名（漫画没分组时按页给「第 N 页」）；
+   * 不传就沿用最近一次 relocate 报上来的章节名。
+   */
+  chapterTitle?: string;
   /**
    * PDF 专有：PDF++ 的 `selection=` 四元组（文字块下标 + 块内偏移）。
    * 只给「复制成 PDF++ 兼容链接」用，无关的格式会把它丢掉。
@@ -108,7 +114,7 @@ export interface SelectionInfo {  text: string;
 
 /** 交给引擎去画的标注（宿主只认定位串与颜色） */
 export interface HostAnnotation {
-  /** EPUB 是 CFI；PDF 是 `pdf/<页>/<起>-<止>` 定位串 */
+  /** EPUB 是 CFI；PDF 是 `pdf/<页>/<起>-<止>`；漫画是 `manga/<页>[/…]` */
   cfiRange: string;
   color?: string;
   /**

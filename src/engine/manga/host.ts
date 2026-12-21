@@ -6,7 +6,8 @@
  *
  * 与 PDF 宿主同一套约定：
  *   · chapterIndex / chapterTitle 实际是「原图序号 / 话名」；
- *   · CFI 换成 `manga/<原图序号>[/<格序号>]` 定位串；
+ *   · CFI 换成 `manga/<原图序号>[/<格序号>]` 定位串（画框批注是
+ *     `manga/<原图序号>/r=<左>,<上>,<宽>,<高>`，页内比例）；
  *   · 没有文字层：搜索、导出章节、朗读取文都返回空，不假装能读。
  *
  * 一个刻意的取舍：readBinary 一次拿到整块 ArrayBuffer（zip 的中央目录在
@@ -213,6 +214,9 @@ export class MangaEngineHost implements ReaderEngine {
       onTurn: (dir) => { void this.turn(dir); },
       hasLayoutOverride: () => this.opts?.hasBookLayout?.() === true,
       onResetLayout: () => this.opts?.onResetBookLayout?.(),
+      /* 画框批注（2026-12-21）：选区和点批注都交回 reader-view，和 PDF 走同一套工具条 */
+      onSelect: (info, selOpts) => opts.onSelect?.(info, selOpts),
+      onAnnotTap: (info) => opts.onAnnotTap?.(info),
       onReady: () => {
         const bookLike: FoliateBook = {
           metadata: { title: this.meta.title, author: this.meta.author },
@@ -272,8 +276,12 @@ export class MangaEngineHost implements ReaderEngine {
   async exportChapters(): Promise<Array<{ title: string; text: string }>> { return []; }
   async search(): Promise<SearchHit[]> { return []; }
   clearSearch(): void { /* 没有文字层 */ }
-  setAnnotations(_list: HostAnnotation[]): void { /* 漫画不画行内划线，书签走 CFI */ }
-  clearSelection(): void { /* 没有选区 */ }
+  setAnnotations(list: HostAnnotation[]): void {
+    this.view?.setAnnotations(list.map((item) => ({ cfiRange: item.cfiRange, color: item.color })));
+  }
+  clearSelection(): void { this.view?.clearSelection(); }
+  toggleFrameSelect(): boolean { return this.view?.toggleFrameSelect() ?? false; }
+  cancelFrameSelect(): void { this.view?.cancelFrameSelect(); }
   refreshTheme(): void { this.view?.applyPrefs(this.mangaPrefs); }
 
   applyPrefs(prefs: ReaderPrefs): void {

@@ -314,10 +314,21 @@ export class PdfView {
   };
 
   /* ── 框选（矩形） ── */
-  private frameStart: { pageEl: HTMLElement; page: number; x: number; y: number; forced: boolean } | null =
-    null;
+  private frameStart: {
+    pageEl: HTMLElement;
+    page: number;
+    pointerId: number;
+    x: number;
+    y: number;
+    forced: boolean;
+  } | null = null;
   private frameBoxEl: HTMLDivElement | null = null;
   private framing = false;
+  /**
+   * 画框模式（2026-12-21 手机）：手机没有 Shift，触摸拖动又要留给滚页，
+   * 由阅读页菜单显式进入；进入后手指拖动框选，画完一块或轻点页面自动退出。
+   */
+  private frameMode = false;
   /** 最近一次框选完成的时间：清选区会触发 selectionchange，别让空选区把它收掉 */
   private lastRegionAt = 0;
   /**
@@ -2048,24 +2059,62 @@ export class PdfView {
    * **文字优先**：有文字层的页，拖动就是浏览器原生划词（和 EPUB 一模一样），
    * 框选退到「按住 Shift 再拖」——真机上默认把拖动判成框选，用户选字时
    * 只会看到一条空矩形，划线工具条永远出不来。
-   * 扫描页没有文字可选，拖动直接框选。 */
+   * 扫描页没有文字可选，拖动直接框选。
+   * 手机端（2026-12-21）：没有 Shift，触摸拖动默认让给滚页 / 划词，改由
+   * 「画框批注」入口进入画框模式，模式里任何指针都能拖出矩形。 */
+
+  /** 进入或退出画框模式；返回切换后是否在模式中 */
+  toggleFrameSelect(): boolean {
+    if (this.destroyed) return false;
+    if (this.frameMode) {
+      this.cancelFrameSelect();
+      return false;
+    }
+    this.clearFrame();
+    this.clearLiveSelection();
+    this.frameMode = true;
+    this.scroller.classList.add('is-frame-mode');
+    return true;
+  }
+
+  /** 退出画框模式（轻点页面 / Esc）；只收掉正在拖的框，不动松手后的预览 */
+  cancelFrameSelect(): void {
+    this.frameMode = false;
+    this.scroller.classList.remove('is-frame-mode');
+    this.frameStart = null;
+    this.framing = false;
+    this.scroller.classList.remove('is-framing');
+    this.frameBoxEl?.remove();
+    this.frameBoxEl = null;
+  }
 
   private onFrameDown = (ev: PointerEvent): void => {
     if (this.destroyed) return;
-    /* 触摸先不做：手指拖动既要滚页又要框选，等长按那套手势接上再放开 */
-    if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+    if (ev.button !== 0) return;
+    /* 第二根手指按下来不算新框，免得把正在拖的那一块顶掉 */
+    if (this.frameStart) return;
+    /* 非画框模式下触摸不接框选：手指拖动既要滚页又要划词 */
+    if (ev.pointerType !== 'mouse' && !this.frameMode) return;
     const pageEl = (ev.target as HTMLElement | null)?.closest('.bzr-pdf-page') as HTMLElement | null;
     if (!pageEl) return;
-    if (!ev.shiftKey && this.pageHasText(pageEl)) return;
-    const sel = document.getSelection();
-    if (sel && !sel.isCollapsed) return;
+    if (!this.frameMode) {
+      if (!ev.shiftKey && this.pageHasText(pageEl)) return;
+      const sel = document.getSelection();
+      if (sel && !sel.isCollapsed) return;
+    }
+    if (this.frameMode) {
+      /* 重新框一块：换掉上一块还挂着的透明预览，别叠两层 */
+      this.clearPendingFrames();
+      if (ev.cancelable) ev.preventDefault();
+    }
     this.frameStart = {
       pageEl,
       page: Number(pageEl.dataset.page) || 1,
+      pointerId: ev.pointerId,
       x: ev.clientX,
       y: ev.clientY,
-      /* Shift 拖动 / 无文字页：这两个场景下即使拖出了文字选区也要框选 */
-      forced: ev.shiftKey,
+      /* Shift 拖动 / 画框模式 / 无文字页：这几个场景下即使拖出了文字选区也要框选 */
+      forced: ev.shiftKey || this.frameMode,
     };
   };
 
@@ -2078,6 +2127,7 @@ export class PdfView {
   private onFrameMove = (ev: PointerEvent): void => {
     const start = this.frameStart;
     if (!start || this.destroyed) return;
+    if (ev.pointerId !== undefined && start.pointerId !== undefined && ev.pointerId !== start.pointerId) return;
     const dx = ev.clientX - start.x;
     const dy = ev.clientY - start.y;
     if (!this.framing) {
@@ -2115,27 +2165,38 @@ export class PdfView {
     }
   };
 
-  private onFrameUp = (): void => {
+  private onFrameUp = (ev: PointerEvent): void => {
     const start = this.frameStart;
+    if (start && ev.pointerId !== undefined && start.pointerId !== undefined && ev.pointerId !== start.pointerId) {
+      return;
+    }
     const box = this.frameBoxEl;
     const wasFraming = this.framing;
+    const fromMode = this.frameMode;
     this.frameStart = null;
     this.framing = false;
     this.scroller.classList.remove('is-framing');
     if (!start || !wasFraming) {
       box?.remove();
       this.frameBoxEl = null;
+      if (fromMode) {
+        /* 画框模式下轻点一下 = 退出模式，别顺手翻页 / 触发点击 */
+        this.suppressClickUntil = Date.now() + 350;
+        this.cancelFrameSelect();
+      }
       return;
     }
     this.frameBoxEl = null;
     const rect = box?.getBoundingClientRect() ?? null;
     if (!rect || rect.width < 8 || rect.height < 8) {
       box?.remove();
+      if (fromMode) this.cancelFrameSelect();
       return;
     }
     const pageBox = start.pageEl.getBoundingClientRect();
     if (pageBox.width <= 0 || pageBox.height <= 0) {
       box?.remove();
+      if (fromMode) this.cancelFrameSelect();
       return;
     }
     const norm = normalizePdfRect({
@@ -2146,10 +2207,12 @@ export class PdfView {
     });
     if (norm.width <= 0.001 || norm.height <= 0.001) {
       box?.remove();
+      if (fromMode) this.cancelFrameSelect();
       return;
     }
     this.lastRegionAt = Date.now();
     this.suppressClickUntil = Date.now() + 350;
+    if (fromMode) this.cancelFrameSelect();
     /* locator 存「未旋转的页面坐标」：页面转过角度之后，同一个框还应该落在
        原来那行字上，所以这里把屏幕坐标反旋回去 */
     const pageNorm = rotateNormRect(norm, -this.rotation);

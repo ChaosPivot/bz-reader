@@ -1178,7 +1178,12 @@ export class ReaderSurface {
   private activeView(): SurfaceView | null {
     const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_READER);
     if (!leaves.length) return null;
-    const active = this.app.workspace.activeLeaf;
+    /* 社区预审 1.9.1：activeLeaf 已弃用，改用 getMostRecentLeaf（最近激活的 leaf，
+       自 0.15.4 起可用）；它不在阅读视图里时退回第一个阅读视图。 */
+    const ws = this.app.workspace as unknown as {
+      getMostRecentLeaf?: () => (typeof leaves)[number] | null;
+    };
+    const active = ws.getMostRecentLeaf?.() ?? null;
     const preferred = active && leaves.includes(active) ? active : leaves[0];
     const view = preferred.view as SurfaceView;
     if (view?.surfaceAct) return view;

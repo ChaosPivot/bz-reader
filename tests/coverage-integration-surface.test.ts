@@ -61,7 +61,7 @@ const baseState = (over: Record<string, unknown> = {}) => ({
 function makeSurface(over: { prefs?: Record<string, unknown>; store?: unknown; app?: unknown } = {}) {
   const app = over.app ?? {
     vault: { adapter: { getResourcePath: (p: string) => `app://x/${p}` } },
-    workspace: { getLeavesOfType: vi.fn(() => []), activeLeaf: null },
+    workspace: { getLeavesOfType: vi.fn(() => []), getMostRecentLeaf: vi.fn(() => null) },
     commands: { executeCommandById: vi.fn(() => true) },
   };
   const store = over.store ?? { get: () => ({ books: [] }) };

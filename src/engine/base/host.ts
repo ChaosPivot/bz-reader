@@ -110,6 +110,18 @@ const FONT_FAMILIES: Record<ReaderPrefs['fontFamily'], string> = {
 /** 贴边切章后的过渡锁：避免触控板/滚轮残余惯性在短章上连跳多篇 */
 export const BASE_EDGE_SWITCH_LOCK_MS = 450;
 
+/** 选区映射认的块级元素：遍历与 occurrence 判定共用这一份 */
+const BASE_BLOCK_SELECTOR =
+  'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, td, th, .callout-title, .callout-content';
+
+/** 叶子块的文本缓存：同一次渲染只全量读一遍，拖选防抖里反复复用 */
+interface BaseLeafTexts {
+  seq: number;
+  body: HTMLElement;
+  leafEls: HTMLElement[];
+  texts: Map<HTMLElement, string>;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -170,6 +182,7 @@ export class BaseBookEngineHost implements ReaderEngine {
   private edgeLockUntil = 0;
   private edgeSwitching = false;
   private lastTouchY: number | null = null;
+  private leafTextsCache: BaseLeafTexts | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -1247,6 +1260,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     const body = this.bodyEl;
     if (!body) return undefined;
     const doc = body.ownerDocument;
+    /* 块级判定的唯一入口：不支持的结构在这里给出拒绝原因，写回时整次取消。 */
     const findBlock = (
       node: Node,
     ): { el: HTMLElement; unsupported?: BaseSelectionBlock['unsupported'] } | null => {
@@ -1293,8 +1307,42 @@ export class BaseBookEngineHost implements ReaderEngine {
       }
       return null;
     };
-    const groups = new Map<HTMLElement, { unsupported?: BaseSelectionBlock['unsupported']; start: number; end: number }>();
-    const walker = doc.createTreeWalker(body, 4);
+
+    /* 遍历范围收窄：整段选区落在同一个块里（最常见划词）只扫这一个块；
+       跨块时用公共祖先限定；拿不到才退回整个正文。47 万字符的笔记全量
+       遍历是纯白跑——选中的只是一两个块。 */
+    const startBlock = findBlock(range.startContainer);
+    const endBlock = findBlock(range.endContainer);
+    let scope: Node = body;
+    if (startBlock && endBlock && startBlock.el === endBlock.el) {
+      scope = startBlock.el;
+    } else {
+      const anc = range.commonAncestorContainer;
+      const ancEl = anc.nodeType === 1 ? (anc as HTMLElement) : anc.parentElement;
+      if (
+        ancEl &&
+        ancEl !== body &&
+        body.contains(ancEl) &&
+        ancEl.contains(range.startContainer) &&
+        ancEl.contains(range.endContainer)
+      ) {
+        scope = ancEl;
+      }
+    }
+
+    interface NodePick {
+      node: Text;
+      from: number;
+      to: number;
+    }
+    const groups = new Map<
+      HTMLElement,
+      { unsupported?: BaseSelectionBlock['unsupported']; picks: NodePick[] }
+    >();
+    /* 块内偏移换算推迟到收集完之后，每个块只建一次文本偏移映射。
+       旧实现在遍历里给每个命中的文本节点重建整块映射，长块的选区
+       拖一下就白算几十遍。 */
+    const walker = doc.createTreeWalker(scope, 4);
     let node = walker.nextNode() as Text | null;
     while (node) {
       if (range.intersectsNode?.(node)) {
@@ -1303,29 +1351,15 @@ export class BaseBookEngineHost implements ReaderEngine {
         if (!(startCmp > 0 || endCmp < 0)) {
           const found = findBlock(node);
           if (found) {
-            const blockEl = found.el;
-            const textWalker = doc.createTreeWalker(blockEl, 4);
-            let childText = textWalker.nextNode() as Text | null;
-            let total = 0;
-            const starts = new Map<Text, number>();
-            while (childText) {
-              starts.set(childText, total);
-              total += childText.data.length;
-              childText = textWalker.nextNode() as Text | null;
-            }
             const from =
               node === range.startContainer && startCmp < 0 ? range.startOffset : 0;
             const to =
               node === range.endContainer && endCmp > 0 ? range.endOffset : node.data.length;
-            const nodeStart = starts.get(node) ?? 0;
-            const rangeStart = nodeStart + Math.max(0, from);
-            const rangeEnd = nodeStart + Math.min(node.data.length, to);
-            if (rangeEnd > rangeStart) {
-              const entry = groups.get(blockEl) ?? { start: rangeStart, end: rangeEnd };
-              entry.start = Math.min(entry.start, rangeStart);
-              entry.end = Math.max(entry.end, rangeEnd);
+            if (to > from) {
+              const entry = groups.get(found.el) ?? { picks: [] };
+              entry.picks.push({ node, from, to });
               if (found.unsupported) entry.unsupported = found.unsupported;
-              groups.set(blockEl, entry);
+              groups.set(found.el, entry);
             }
           }
         }
@@ -1333,34 +1367,72 @@ export class BaseBookEngineHost implements ReaderEngine {
       node = walker.nextNode() as Text | null;
     }
     if (!groups.size) return undefined;
-    const blockEls = Array.from(
-      body.querySelectorAll<HTMLElement>(
-        'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, td, th, .callout-title, .callout-content',
-      ),
-    );
-    const leafTexts = blockEls.filter(
-      (candidate) =>
-        !blockEls.some(
-          (other) =>
-            other !== candidate &&
-            candidate.contains(other) &&
-            (other.textContent ?? '') === (candidate.textContent ?? ''),
-        ),
-    );
+
     const out: BaseSelectionBlock[] = [];
+    const leaf = this.leafTextsOf(body);
     for (const [el, info] of groups) {
+      const textWalker = doc.createTreeWalker(el, 4);
+      const starts = new Map<Text, number>();
+      let total = 0;
+      let childText = textWalker.nextNode() as Text | null;
+      while (childText) {
+        starts.set(childText, total);
+        total += childText.data.length;
+        childText = textWalker.nextNode() as Text | null;
+      }
+      let start = Number.POSITIVE_INFINITY;
+      let end = Number.NEGATIVE_INFINITY;
+      for (const pick of info.picks) {
+        const nodeStart = starts.get(pick.node) ?? 0;
+        start = Math.min(start, nodeStart + pick.from);
+        end = Math.max(end, nodeStart + pick.to);
+      }
+      if (!(end > start)) continue;
       const text = el.textContent ?? '';
-      const same = leafTexts.filter((candidate) => (candidate.textContent ?? '') === text);
-      const occurrence = Math.max(0, same.indexOf(el));
+      const cachedText = leaf.texts.get(el);
+      const blockText = cachedText === undefined ? text : cachedText;
+      const same = leaf.leafEls.filter(
+        (candidate) => (leaf.texts.get(candidate) ?? '') === blockText,
+      );
       out.push({
-        text,
-        start: info.start,
-        end: info.end,
-        occurrence,
+        text: blockText,
+        start,
+        end,
+        occurrence: Math.max(0, same.indexOf(el)),
         ...(info.unsupported ? { unsupported: info.unsupported } : {}),
       });
     }
-    return out;
+    return out.length ? out : undefined;
+  }
+
+  /**
+   * 正文里所有叶子块的文本。occurrence 用来区分「渲染出多个同文本块」
+   * （单行引用的 blockquote 与内部 p 同文、重复段落等）。
+   *
+   * 成本必须压住：这段在划词防抖（140ms）里反复跑。旧实现是 O(n²) 的
+   * contains + 每次比较重读 textContent——47 万字符的笔记上一次选区
+   * 就要把正文重拼上百万次，真机上拖两下就把主线程冻住。
+   * 现在：文档序栈扫描（一次 contains/块）区分 wrapper 与叶子，
+   * 每个叶子只读一次 textContent，并按（渲染序号，正文节点）缓存。
+   */
+  private leafTextsOf(body: HTMLElement): BaseLeafTexts {
+    const cached = this.leafTextsCache;
+    if (cached && cached.seq === this.renderSeq && cached.body === body) return cached;
+    const blockEls = Array.from(body.querySelectorAll<HTMLElement>(BASE_BLOCK_SELECTOR));
+    const leafSet = new Set<HTMLElement>();
+    const open: HTMLElement[] = [];
+    for (const el of blockEls) {
+      while (open.length && !open[open.length - 1]!.contains(el)) open.pop();
+      if (open.length) leafSet.delete(open[open.length - 1]!);
+      open.push(el);
+      leafSet.add(el);
+    }
+    const leafEls = blockEls.filter((el) => leafSet.has(el));
+    const texts = new Map<HTMLElement, string>();
+    for (const el of leafEls) texts.set(el, el.textContent ?? '');
+    const entry: BaseLeafTexts = { seq: this.renderSeq, body, leafEls, texts };
+    this.leafTextsCache = entry;
+    return entry;
   }
 
   private emitSelection(release: boolean): void {
@@ -1562,5 +1634,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.edgeLockUntil = 0;
     this.edgeSwitching = false;
     this.lastTouchY = null;
+    this.leafTextsCache = null;
   }
 }

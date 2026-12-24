@@ -691,6 +691,48 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
   });
 });
 
+describe('base 书划词性能（防 O(n²) 回归）', () => {
+  it('47 万字符笔记上选区回调在毫秒级完成，且块映射定位正确', async () => {
+    const PARAS = 1000;
+    const LEN = 470;
+    const md = Array.from({ length: PARAS }, (_, i) => `第${i}段 ` + '甲'.repeat(LEN)).join('\n\n');
+    expect(md.length).toBeGreaterThan(400_000);
+    const app = makeApp({ 'Books/index.base': ALL_BOOKS, 'Books/one.md': md });
+    const onSelect = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    expect(body.querySelectorAll('p').length).toBe(PARAS);
+
+    const target = body.querySelectorAll('p')[Math.floor(PARAS / 2)]!;
+    const tn = target.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(tn, 2);
+    range.setEnd(tn, 12);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    /* 旧实现每次选区都对全部候选块做 O(n²) contains + 重读 textContent，
+       这台机器上实测 900ms+；修好后应当只扫选中块 + 一次全量文本缓存。
+       阈值放到 800ms：留足 CI 抖动余量，O(n²) 回归会直接撞线。 */
+    const t0 = performance.now();
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(800);
+
+    expect(onSelect).toHaveBeenCalled();
+    const info = onSelect.mock.calls.at(-1)![0];
+    expect(info.text).toBe(tn.data.slice(2, 12));
+    expect(info.nativeSelection).toHaveLength(1);
+    const seg = info.nativeSelection[0]!;
+    expect(seg.text).toBe(tn.data);
+    expect(seg.start).toBe(2);
+    expect(seg.end).toBe(12);
+    await host.destroy();
+  });
+});
+
 describe('base 书滚动贴边切章', () => {
   it('滚轮贴边累计 48px 后切下一篇顶部、重滚切上一篇底部，过渡锁阻止惯性连跳，首末章静默', async () => {
     const files: Record<string, string> = {

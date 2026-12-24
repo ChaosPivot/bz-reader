@@ -1094,6 +1094,12 @@ body.is-mobile .bzs-jump {
   font-size: var(--bzr-base-font-size, 18px);
   line-height: var(--bzr-base-line-height, 1.85);
   text-align: var(--bzr-base-text-align, inherit);
+  /* 必须显式打开（与 PDF textLayer 同一个坑）：Obsidian 的 body 是
+     user-select:none，base 正文渲染在主文档里，不打开的话整页文字
+     拖不出选区——真机表现为「选不中、没有划词条」。EPUB 在 iframe 里
+     不受影响；jsdom 不执行 CSS，只有真机能暴露这条。 */
+  user-select: text;
+  -webkit-user-select: text;
 }
 .bzr-base-chapter-body p,
 .bzr-base-chapter-body li,

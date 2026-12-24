@@ -23,7 +23,7 @@ import { Platform, setIcon, type App } from 'obsidian';
 import type { BookFormat, ReaderBook } from '../data/schema';
 import { BOOK_FORMATS_LABEL, formatOf, scanVault } from '../data/book-repo';
 import type { BookRepo } from '../data/book-repo';
-import { importDetailed, importFolderOf, pickAndImport, pickImportableFiles } from '../data/importer';
+import { importDetailed, importFolderOf, localImportAllowed, pickAndImport, pickImportableFiles } from '../data/importer';
 import type { ImportResult } from '../data/importer';
 import { importDirOf } from '../data/settings';
 import { backfillFingerprints, fillBookMetas, readFingerprint } from '../data/book-scan';
@@ -106,7 +106,7 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
   const grabBtn = el('button', 'bzr-btn', '选择本地文件…');
   grabBtn.type = 'button';
   const grab = el('div', 'bzr-imp-local');
-  grab.append(el('span', 'd', `文件会被复制进库里，之后由笔记库统一管理。支持 ${BOOK_FORMATS_LABEL(formats.filter((f) => f !== 'base'))}。`), grabBtn);
+  grab.append(el('span', 'd', `文件会被复制进库里，之后由笔记库统一管理。支持 ${BOOK_FORMATS_LABEL(formats.filter(localImportAllowed))}。`), grabBtn);
 
   const confirmBtn = el('button', 'bzr-btn is-primary', '加入书架');
   confirmBtn.type = 'button';

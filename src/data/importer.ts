@@ -67,8 +67,13 @@ export function pickImportableFiles(files: readonly File[], formats: readonly Bo
   return files.filter((f) => {
     const fmt = formatOf(f.name);
     /* base 书引用 vault 内的笔记；库外 .base 搬进来只会得到空目录。 */
-    return fmt !== null && accepted.has(fmt) && fmt !== 'base';
+    return fmt !== null && accepted.has(fmt) && localImportAllowed(fmt);
   });
+}
+
+/** 库外本地文件是否允许进入 vault：.base 依赖库内笔记，拒绝库外搬入。 */
+export function localImportAllowed(format: string | null | undefined): boolean {
+  return !!format && format !== 'base';
 }
 
 export interface ImportResult {
@@ -115,7 +120,7 @@ export async function importDetailed(
   }
   for (const file of files) {
     const ext = extOf(file.name);
-    if (!accept.includes(ext) || ext === 'base') continue;
+    if (!accept.includes(ext) || !localImportAllowed(ext)) continue;
     /* 先看 size 再读内容：`arrayBuffer()` 一旦开始就没有「取消」的余地了 */
     if (file.size > MAX_IMPORT_BYTES) {
       oversized += 1;
@@ -169,7 +174,7 @@ export function pickAndImport(
   return new Promise((resolve) => {
     const input = createEl('input');
     input.type = 'file';
-    input.accept = accept.filter((e) => e !== 'base').map((e) => `.${e}`).join(',');
+    input.accept = accept.filter(localImportAllowed).map((e) => `.${e}`).join(',');
     input.multiple = true;
     input.setCssProps({ display: 'none' });
     document.body.appendChild(input);

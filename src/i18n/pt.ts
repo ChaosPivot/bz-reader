@@ -2267,4 +2267,6 @@ export const PT: Record<MsgKey, string> = {
   'base.error.generic': 'Não foi possível resolver o diretório: {detail}',
   'base.empty.title': 'Nenhuma nota correspondente',
   'base.empty.desc': 'A primeira visualização deste arquivo .base não corresponde a nenhuma nota Markdown no cofre.',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

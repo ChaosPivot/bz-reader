@@ -18,7 +18,7 @@ importers:
         specifier: 5.5.207
         version: 5.5.207
       yaml:
-        specifier: ^2.9.1
+        specifier: 2.9.1
         version: 2.9.1
     devDependencies:
       '@types/node':

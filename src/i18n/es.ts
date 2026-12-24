@@ -2266,4 +2266,6 @@ export const ES: Record<MsgKey, string> = {
   'base.error.generic': 'No se pudo resolver el directorio: {detail}',
   'base.empty.title': 'No hay notas coincidentes',
   'base.empty.desc': 'La primera vista de este archivo .base no coincide con ninguna nota Markdown de la bóveda.',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

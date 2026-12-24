@@ -2259,4 +2259,6 @@ export const JA: Record<MsgKey, string> = {
   'base.error.generic': '目次を解決できません：{detail}',
   'base.empty.title': '一致するノートがありません',
   'base.empty.desc': 'この .base ファイルの最初のビューに一致する Markdown ノートがボールトにありません。',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

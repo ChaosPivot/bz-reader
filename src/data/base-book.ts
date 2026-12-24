@@ -211,7 +211,7 @@ const compiledExprCache = new Map<string, CompiledExpr>();
 function compileExpression(expr: string): CompiledExpr {
   const cached = compiledExprCache.get(expr);
   if (cached) return cached;
-  /* new Function is the agreed evaluation mechanism for .base expressions. */
+  /* 已确认的安全取舍：.base 表达式用 new Function 在插件上下文求值（见 docs/adr/0001）。 */
   const fn = new Function('__scope', `with (__scope) { return (${expr}); }`) as CompiledExpr;
   compiledExprCache.set(expr, fn);
   return fn;

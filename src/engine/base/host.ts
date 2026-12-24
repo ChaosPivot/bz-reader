@@ -22,7 +22,7 @@ import type { ReaderPrefs } from '../../data/prefs';
 import type { HostAnnotation, MountOptions, SearchHit } from '../host';
 import type { ReaderEngine } from '../reader-engine';
 import type { FoliateBook, FoliateTOCItem } from '../../types/foliate';
-import { t } from '../../i18n';
+import { t, type MsgKey } from '../../i18n';
 
 type MaybeVaultFile = {
   path: string;
@@ -35,7 +35,13 @@ type MaybeApp = {
     getFiles?: () => MaybeVaultFile[];
   };
   metadataCache?: {
-    getFileCache?: (file: unknown) => { frontmatter?: Record<string, unknown> } | null;
+    getFileCache?: (file: unknown) => {
+      frontmatter?: Record<string, unknown>;
+      tags?: Array<{ tag: string }>;
+      links?: Array<{ link: string }>;
+      embeds?: Array<{ link: string }>;
+      frontmatterLinks?: Array<{ link: string }>;
+    } | null;
   };
 };
 
@@ -48,7 +54,7 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-function errorKey(stage: BaseResolveError['stage']): string {
+function errorKey(stage: BaseResolveError['stage']): MsgKey {
   if (stage === 'parse') return 'base.error.parse';
   if (stage === 'structure') return 'base.error.structure';
   if (stage === 'filter' || stage === 'formula') return 'base.error.filter';
@@ -65,7 +71,6 @@ export class BaseBookEngineHost implements ReaderEngine {
   private readonly app: App;
   private container: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
-  private titleEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
   private component: Component | null = null;
   private opts: MountOptions | null = null;
@@ -75,7 +80,6 @@ export class BaseBookEngineHost implements ReaderEngine {
   private phase = 'idle';
   private renderSeq = 0;
   private destroyed = false;
-  private prefs: ReaderPrefs | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -100,12 +104,20 @@ export class BaseBookEngineHost implements ReaderEngine {
       const cache = app.metadataCache?.getFileCache?.(file);
       const properties: Record<string, unknown> = { ...(cache?.frontmatter ?? {}) };
       delete properties.position;
+      const tags = (cache?.tags ?? [])
+        .map((tag) => tag.tag)
+        .filter((tag): tag is string => typeof tag === 'string');
+      const links = [...(cache?.links ?? []), ...(cache?.embeds ?? []), ...(cache?.frontmatterLinks ?? [])]
+        .map((link) => link.link)
+        .filter((link): link is string => typeof link === 'string');
       files.push({
         path: file.path,
         size: file.stat?.size ?? 0,
         ctime: file.stat?.ctime,
         mtime: file.stat?.mtime,
         properties,
+        tags,
+        links,
       });
     }
     return { files, now: Date.now() };
@@ -146,7 +158,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     const detail = error.expression
       ? `${error.message} [${error.expression}]`
       : error.message;
-    this.renderState('error', t('base.error.title'), t(errorKey(error.stage) as 'base.error.parse', { detail }));
+    this.renderState('error', t('base.error.title'), t(errorKey(error.stage), { detail }));
   }
 
   private renderEmpty(): void {
@@ -178,7 +190,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.destroyed = false;
     this.container = container;
     this.opts = opts;
-    this.prefs = opts.prefs;
     this.phase = 'loading';
     container.replaceChildren();
     const root = this.makeEl(container.ownerDocument, 'div', 'bzr-base-book');
@@ -240,7 +251,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     title.textContent = chapter.title;
     const body = this.makeEl(doc, 'div', 'bzr-base-chapter-body');
     root.append(title, body);
-    this.titleEl = title;
     this.bodyEl = body;
 
     let markdown: string;
@@ -248,8 +258,13 @@ export class BaseBookEngineHost implements ReaderEngine {
       markdown = await this.app.vault.adapter.read(chapter.path);
     } catch (error) {
       if (seq !== this.renderSeq || this.destroyed) return;
+      this.clearComponent();
       this.phase = 'error';
-      this.renderState('error', t('base.error.title'), t('base.error.generic', { detail: errorMessage(error) }));
+      this.renderState(
+        'error',
+        t('base.error.title'),
+        t('base.error.chapter', { title: chapter.title, detail: errorMessage(error) }),
+      );
       return;
     }
     if (seq !== this.renderSeq || this.destroyed) return;
@@ -261,8 +276,13 @@ export class BaseBookEngineHost implements ReaderEngine {
       await MarkdownRenderer.render(this.app, stripFrontmatter(markdown), body, chapter.path, component);
     } catch (error) {
       if (seq !== this.renderSeq || this.destroyed) return;
+      this.clearComponent();
       this.phase = 'error';
-      this.renderState('error', t('base.error.title'), t('base.error.generic', { detail: errorMessage(error) }));
+      this.renderState(
+        'error',
+        t('base.error.title'),
+        t('base.error.chapter', { title: chapter.title, detail: errorMessage(error) }),
+      );
       return;
     }
     if (seq !== this.renderSeq || this.destroyed) return;
@@ -376,8 +396,8 @@ export class BaseBookEngineHost implements ReaderEngine {
     /* reading style lands in a later slice */
   }
 
-  applyPrefs(prefs: ReaderPrefs): void {
-    this.prefs = prefs;
+  applyPrefs(_prefs: ReaderPrefs): void {
+    /* reading style lands in a later slice */
   }
 
   async pulseAt(_cfi: string): Promise<void> {
@@ -396,13 +416,11 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (container) container.replaceChildren();
     this.container = null;
     this.rootEl = null;
-    this.titleEl = null;
     this.bodyEl = null;
     this.opts = null;
     this.chapters = [];
     this.hrefs = [];
     this.index = 0;
     this.phase = 'idle';
-    this.prefs = null;
   }
 }

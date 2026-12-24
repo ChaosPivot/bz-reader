@@ -5,16 +5,16 @@ import {
   BOOK_FORMATS_LABEL,
   PRO_FORMATS,
   formatOf,
+  BookRepo,
   makeBook,
   scanVault,
 } from '../src/data/book-repo';
 import { bookPathsFromTargets } from '../src/core/shelf-file-menu';
-import { importDetailed, pickImportableFiles } from '../src/data/importer';
+import { importDetailed, localImportAllowed, pickImportableFiles } from '../src/data/importer';
 import { fillBookMeta, readBookMeta } from '../src/data/book-scan';
 import { coverSourceOf } from '../src/data/book-edit';
 import { coverUrl, ensureCoverFromFoliate } from '../src/data/cover';
 import { createEngine } from '../src/engine/reader-engine';
-import { BookRepo } from '../src/data/book-repo';
 import { BaseBookEngineHost } from '../src/engine/base/host';
 import { FakeAdapter } from './helpers/fake-adapter';
 import { makeApp, makePlugin } from './helpers/plugin-harness';
@@ -60,6 +60,13 @@ describe('base 格式接入 · 识别与免费档', () => {
 });
 
 describe('base 格式接入 · 本地导入排除 .base', () => {
+  it('localImportAllowed 明确拒绝 base，其他格式放行', () => {
+    expect(localImportAllowed('base')).toBe(false);
+    expect(localImportAllowed('BASE')).toBe(true);
+    expect(localImportAllowed('epub')).toBe(true);
+    expect(localImportAllowed(null)).toBe(false);
+  });
+
   it('本地文件筛选排除 .base，即使传入的格式列表包含 base', () => {
     const files = [new File(['x'], 'a.base'), new File(['x'], 'b.epub')];
     expect(pickImportableFiles(files, ['epub', 'base']).map((f) => f.name)).toEqual(['b.epub']);

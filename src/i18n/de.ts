@@ -2265,4 +2265,6 @@ export const DE: Record<MsgKey, string> = {
   'base.error.generic': 'Das Verzeichnis konnte nicht aufgelöst werden: {detail}',
   'base.empty.title': 'Keine passenden Notizen',
   'base.empty.desc': 'Die erste Ansicht dieser .base-Datei entspricht keinen Markdown-Notizen im Vault.',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

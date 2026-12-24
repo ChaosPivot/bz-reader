@@ -2256,4 +2256,6 @@ export const ZH_TW: Record<MsgKey, string> = {
   'base.error.generic': '目錄解析失敗：{detail}',
   'base.empty.title': '沒有符合的筆記',
   'base.empty.desc': '目前 .base 的第一個檢視沒有符合筆記庫中 Markdown 筆記的項目。',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

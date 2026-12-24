@@ -8,6 +8,7 @@ import { baseHrefOf } from '../src/data/base-book';
 function makeApp(
   files: Record<string, string>,
   props: Record<string, Record<string, unknown>> = {},
+  cacheExtra: Record<string, { tags?: Array<{ tag: string }>; links?: Array<{ link: string }> }> = {},
 ): App {
   const adapter = {
     async read(path: string): Promise<string> {
@@ -27,7 +28,10 @@ function makeApp(
     read: async (file: { path: string }) => files[file.path] ?? '',
   };
   const metadataCache = {
-    getFileCache: (file: { path: string }) => ({ frontmatter: props[file.path] ?? {} }),
+    getFileCache: (file: { path: string }) => ({
+      frontmatter: props[file.path] ?? {},
+      ...(cacheExtra[file.path] ?? {}),
+    }),
   };
   return { vault, metadataCache } as unknown as App;
 }
@@ -165,4 +169,37 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
     expect(unloadSpy).toHaveBeenCalled();
     expect(container.childElementCount).toBe(0);
   });
+  it('snapshot 带上 metadataCache 的 tags/links：file.hasTag / file.hasLink 过滤可用', async () => {
+    const app = makeApp(
+      {
+        'Books/index.base': 'filters:\n  and:\n    - file.hasTag("项目")\n    - file.hasLink("Goal")\nviews:\n  - type: table\n',
+        'Books/a.md': 'A',
+        'Books/b.md': 'B',
+      },
+      {},
+      { 'Books/a.md': { tags: [{ tag: '#项目' }], links: [{ link: 'Goal' }] } },
+    );
+    const host = new BaseBookEngineHost(app);
+
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+
+    expect(host.toc().map((x) => x.label)).toEqual(['a']);
+  });
+
+  it('章节渲染失败：显示章节错误而不是目录解析失败，并卸载已加载组件', async () => {
+    const app = makeApp({
+      'Books/index.base': BASE_INDEX,
+      'Books/one.md': 'Body',
+    });
+    renderSpy.mockRejectedValueOnce(new Error('render boom'));
+    const host = new BaseBookEngineHost(app);
+
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+
+    expect(container.textContent).toContain('one');
+    expect(container.textContent).toContain('render boom');
+    expect(container.textContent).not.toContain('目录解析失败');
+    expect(unloadSpy).toHaveBeenCalled();
+  });
+
 });

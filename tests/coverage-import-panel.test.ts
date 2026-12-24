@@ -19,6 +19,7 @@ const importer = vi.hoisted(() => ({
 vi.mock('../src/data/importer', () => ({
   pickAndImport: (...a: unknown[]) => importer.pick(...a),
   importFolderOf: (...a: unknown[]) => importer.folder(...a),
+  localImportAllowed: (f: string) => f !== 'base',
 }));
 vi.mock('../src/data/settings', () => ({ importDirOf: () => 'Books' }));
 const scan = vi.hoisted(() => ({

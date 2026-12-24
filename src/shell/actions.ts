@@ -89,7 +89,7 @@ import { openBookMenuPanel, type BookMenuShelfRow } from './book-menu-panel';
 import { bookNeedsRelocate, scanVault } from '../data/book-repo';
 import { readFingerprint } from '../data/book-scan';
 import { fingerprintOf } from '../data/fingerprint';
-import { importFolderOf, uniquePath } from '../data/importer';
+import { importFolderOf, localImportAllowed, uniquePath } from '../data/importer';
 import type { ShellSource } from './source';
 import { flipSetting } from './settings-toggle';
 import { scrollSettingsGroupTo } from './settings-scroll';
@@ -319,6 +319,10 @@ function openBookById(id: string, cfi?: string): void {
  * 老记录没有指纹时按用户的选择接受，并把指纹补上（这一次之后就能自动找）。
  */
 async function pickAndRelocate(src: ShellSource, book: ReaderBook): Promise<void> {
+  if (!localImportAllowed(book.fileRef.format)) {
+    notify(t('notice.missing.baseUnsupported'), 'info');
+    return;
+  }
   const picked = await new Promise<File | null>((resolve) => {
     const input = createEl('input');
     input.type = 'file';

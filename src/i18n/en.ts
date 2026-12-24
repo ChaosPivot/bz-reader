@@ -2269,4 +2269,6 @@ export const EN: Record<MsgKey, string> = {
   'base.error.generic': 'Could not resolve the directory: {detail}',
   'base.empty.title': 'No matching notes',
   'base.empty.desc': 'The first view of this .base file matches no Markdown notes in the vault.',
+  'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
+  'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
 };

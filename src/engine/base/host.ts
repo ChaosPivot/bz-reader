@@ -36,6 +36,7 @@ import {
   type BaseSelectionBlock,
   type NativeHighlight,
 } from '../../data/base-highlight';
+import { accumulateEdgeTurn, scrollEdgeOf } from '../scroll-edge';
 import type { EngineMeta } from '../../data/book-meta';
 import { titleFromPath } from '../../data/book-repo';
 import type { ReaderPrefs } from '../../data/prefs';
@@ -106,6 +107,9 @@ const FONT_FAMILIES: Record<ReaderPrefs['fontFamily'], string> = {
   sans: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
 };
 
+/** 贴边切章后的过渡锁：避免触控板/滚轮残余惯性在短章上连跳多篇 */
+export const BASE_EDGE_SWITCH_LOCK_MS = 450;
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -161,6 +165,11 @@ export class BaseBookEngineHost implements ReaderEngine {
   private sourceByPath = new Map<string, string>();
   private nativeByPath = new Map<string, NativeHighlight[]>();
   private pendingNativeSelection: BaseSelectionBlock[] | undefined;
+  private edgeAcc = 0;
+  private edgeSide: 'top' | 'bottom' | null = null;
+  private edgeLockUntil = 0;
+  private edgeSwitching = false;
+  private lastTouchY: number | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -280,6 +289,9 @@ export class BaseBookEngineHost implements ReaderEngine {
     const target = this.selectionEventTarget(root);
     root.addEventListener('scroll', this.onRootScroll);
     root.addEventListener('click', this.onRootClick);
+    root.addEventListener('wheel', this.onRootWheel, { passive: false });
+    root.addEventListener('touchstart', this.onRootTouchStart, { passive: true });
+    root.addEventListener('touchmove', this.onRootTouchMove, { passive: false });
     /* 捕获阶段挂在窗口上：Obsidian 的正文/视图可能截断冒泡，选区松手仍要能收到。 */
     target.addEventListener('mouseup', this.onRootMouseUp, true);
     target.addEventListener('pointerup', this.onRootMouseUp, true);
@@ -293,6 +305,9 @@ export class BaseBookEngineHost implements ReaderEngine {
     const target = this.selectionEventTarget(root);
     root.removeEventListener('scroll', this.onRootScroll);
     root.removeEventListener('click', this.onRootClick);
+    root.removeEventListener('wheel', this.onRootWheel);
+    root.removeEventListener('touchstart', this.onRootTouchStart);
+    root.removeEventListener('touchmove', this.onRootTouchMove);
     target.removeEventListener('mouseup', this.onRootMouseUp, true);
     target.removeEventListener('pointerup', this.onRootMouseUp, true);
     target.removeEventListener('touchend', this.onRootMouseUp, true);
@@ -307,6 +322,82 @@ export class BaseBookEngineHost implements ReaderEngine {
   private readonly onRootScroll = (): void => {
     if (this.suppressScroll || this.destroyed) return;
     this.emitRelocate();
+  };
+
+  /**
+   * 贴边后继续滚：滚到底继续向下切下一篇（顶部），在顶部继续向上切上一篇（底部）。
+   * 复用 scroll-edge 的 48px 阈值；base 书始终开启，不受普通阅读“翻页方式”设置影响。
+   * 返回 true 表示这次事件已被贴边逻辑接管（调用方应阻止原生 overscroll/惯性）。
+   */
+  private scrollEdgeTurn(delta: number): boolean {
+    if (this.destroyed || !delta) return false;
+    const root = this.rootEl;
+    if (!root) return false;
+    const start = Number(root.scrollTop) || 0;
+    const height = Number(root.clientHeight) || 0;
+    const viewSize = Number(root.scrollHeight) || 0;
+    if (height <= 0 || viewSize <= 0) return false;
+    const edge = scrollEdgeOf({ start, end: start + height, viewSize });
+    const res = accumulateEdgeTurn({ acc: this.edgeAcc, side: this.edgeSide }, delta, edge);
+    this.edgeAcc = res.state.acc;
+    this.edgeSide = res.state.side;
+    const outward =
+      edge === 'both' ||
+      (edge === 'bottom' && delta > 0) ||
+      (edge === 'top' && delta < 0);
+    if (!outward) return false;
+    if (!res.turn) return true;
+    if (this.edgeSwitching || Date.now() < this.edgeLockUntil) return true;
+    if (res.turn === 'next' && this.index >= this.chapters.length - 1) return true;
+    if (res.turn === 'prev' && this.index <= 0) return true;
+    const target = res.turn === 'next' ? this.index + 1 : this.index - 1;
+    this.edgeSwitching = true;
+    void this.renderChapter(target, { ratio: res.turn === 'prev' ? 1 : 0 }).finally(() => {
+      this.edgeSwitching = false;
+      if (!this.destroyed) this.edgeLockUntil = Date.now() + BASE_EDGE_SWITCH_LOCK_MS;
+    });
+    return true;
+  }
+
+  private readonly onRootWheel = (ev: WheelEvent): void => {
+    if (this.destroyed) return;
+    if (ev.ctrlKey || ev.metaKey) return;
+    const unit = ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? 800 : 1;
+    const dy = ev.deltaY * unit;
+    const dx = ev.deltaX * unit;
+    const main = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+    if (!main) return;
+    if (this.scrollEdgeTurn(main) && ev.cancelable) ev.preventDefault();
+  };
+
+  private readonly onRootTouchStart = (ev: TouchEvent): void => {
+    if (this.destroyed) return;
+    this.edgeAcc = 0;
+    this.edgeSide = null;
+    this.lastTouchY = ev.touches.length === 1 ? (ev.touches[0]?.clientY ?? null) : null;
+  };
+
+  private readonly onRootTouchMove = (ev: TouchEvent): void => {
+    if (this.destroyed) return;
+    if (ev.touches.length !== 1) {
+      this.lastTouchY = null;
+      return;
+    }
+    const root = this.rootEl;
+    const sel = root?.ownerDocument.getSelection?.();
+    if (root && sel && !sel.isCollapsed && sel.anchorNode && root.contains(sel.anchorNode)) {
+      return;
+    }
+    const touch = ev.touches[0];
+    if (!touch) return;
+    if (this.lastTouchY === null) {
+      this.lastTouchY = touch.clientY;
+      return;
+    }
+    const delta = this.lastTouchY - touch.clientY;
+    this.lastTouchY = touch.clientY;
+    if (Math.abs(delta) < 1) return;
+    if (this.scrollEdgeTurn(delta) && ev.cancelable) ev.preventDefault();
   };
 
   private readonly onRootMouseUp = (): void => {
@@ -487,6 +578,9 @@ export class BaseBookEngineHost implements ReaderEngine {
     const root = this.rootEl;
     if (!chapter || !root) return;
     this.index = index;
+    this.edgeAcc = 0;
+    this.edgeSide = null;
+    this.edgeLockUntil = 0;
     const seq = ++this.renderSeq;
     this.clearComponent();
     root.replaceChildren();
@@ -1463,5 +1557,10 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.sourceByPath.clear();
     this.nativeByPath.clear();
     this.pendingNativeSelection = undefined;
+    this.edgeAcc = 0;
+    this.edgeSide = null;
+    this.edgeLockUntil = 0;
+    this.edgeSwitching = false;
+    this.lastTouchY = null;
   }
 }

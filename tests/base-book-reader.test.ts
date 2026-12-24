@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, MarkdownRenderer, type App } from 'obsidian';
-import { BaseBookEngineHost } from '../src/engine/base/host';
+import { BASE_EDGE_SWITCH_LOCK_MS, BaseBookEngineHost } from '../src/engine/base/host';
 import { DEFAULT_PREFS } from '../src/data/prefs';
 import { baseHrefOf, type BaseVaultFile } from '../src/data/base-book';
 import {
@@ -118,6 +118,10 @@ function setViewport(root: HTMLElement, clientHeight = 100, scrollHeight = 400):
       top = Number(value) || 0;
     },
   });
+}
+
+async function flushRender(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
 const ALL_BOOKS = `
@@ -684,6 +688,136 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     expect(await host.goToCfi(cfi)).toBe(true);
     expect(host.currentChapterTitle()).toBe('three');
     expect(root.scrollTop).toBe(75);
+  });
+});
+
+describe('base 书滚动贴边切章', () => {
+  it('滚轮贴边累计 48px 后切下一篇顶部、重滚切上一篇底部，过渡锁阻止惯性连跳，首末章静默', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'One body',
+      'Books/two.md': 'Two body',
+      'Books/three.md': 'Three body',
+    };
+    const app = makeApp(files);
+    const host = new BaseBookEngineHost(app);
+    const onRelocate = vi.fn();
+    await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root, 100, 400);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100000);
+    try {
+      // 目录按路径字母序：one → three → two
+      root.scrollTop = 300;
+      root.dispatchEvent(new Event('scroll'));
+
+      // 未满 48px 不切章
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, bubbles: true, cancelable: true }));
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('one');
+
+      // 第三次累计 60px → 下一篇开头
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('three');
+      expect(root.scrollTop).toBe(0);
+      expect(onRelocate.mock.calls.at(-1)![0].chapterTitle).toBe('three');
+      expect(onRelocate.mock.calls.at(-1)![0].chapterIndex).toBe(1);
+
+      // 过渡锁内残余惯性滚到新章底部也不连跳
+      root.scrollTop = 300;
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('three');
+
+      // 过锁后再次贴边继续滚 → 下一篇（末章 two）
+      now.mockReturnValue(100000 + BASE_EDGE_SWITCH_LOCK_MS + 1);
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('two');
+      expect(root.scrollTop).toBe(0);
+
+      // 末章底部继续下滚：静默停留
+      now.mockReturnValue(100000 + 2 * BASE_EDGE_SWITCH_LOCK_MS + 10);
+      root.scrollTop = 300;
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('two');
+
+      // 章首继续上滚 → 上一篇底部
+      root.scrollTop = 0;
+      root.dispatchEvent(new Event('scroll'));
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('three');
+      expect(root.scrollTop).toBe(300);
+
+      // 继续在章首上滚到首章 one，再于首章顶部上滚：静默停留
+      now.mockReturnValue(100000 + 3 * BASE_EDGE_SWITCH_LOCK_MS + 20);
+      root.scrollTop = 0;
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('one');
+      expect(root.scrollTop).toBe(300);
+
+      now.mockReturnValue(100000 + 4 * BASE_EDGE_SWITCH_LOCK_MS + 30);
+      root.scrollTop = 0;
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true, cancelable: true }));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('one');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('触摸单指滑动同样贴边切章，并可切回上一篇底部；配对多指时忽略', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'One body',
+      'Books/two.md': 'Two body',
+    });
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root, 100, 400);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(200000);
+    const touch = (type: string, ys: number[]): Event => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', { value: ys.map((clientY) => ({ clientY })) });
+      return ev;
+    };
+    try {
+      root.scrollTop = 300;
+      root.dispatchEvent(touch('touchstart', [300]));
+      root.dispatchEvent(touch('touchmove', [280]));
+      root.dispatchEvent(touch('touchmove', [260]));
+      root.dispatchEvent(touch('touchmove', [240]));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('two');
+      expect(root.scrollTop).toBe(0);
+
+      root.scrollTop = 0;
+      root.dispatchEvent(touch('touchstart', [100]));
+      root.dispatchEvent(touch('touchmove', [120]));
+      root.dispatchEvent(touch('touchmove', [140]));
+      root.dispatchEvent(touch('touchmove', [160]));
+      await flushRender();
+      // 仍在过渡锁内：不切回上一篇
+      expect(host.currentChapterTitle()).toBe('two');
+
+      now.mockReturnValue(200000 + BASE_EDGE_SWITCH_LOCK_MS + 1);
+      root.scrollTop = 0;
+      root.dispatchEvent(touch('touchstart', [100]));
+      root.dispatchEvent(touch('touchmove', [120]));
+      root.dispatchEvent(touch('touchmove', [140]));
+      root.dispatchEvent(touch('touchmove', [160]));
+      await flushRender();
+      expect(host.currentChapterTitle()).toBe('one');
+      expect(root.scrollTop).toBe(300);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 

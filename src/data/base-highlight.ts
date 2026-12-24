@@ -14,13 +14,6 @@ export interface NativeHighlight {
   text: string;
   sourceStart: number;
   sourceEnd: number;
-  innerStart: number;
-  innerEnd: number;
-  blockStart: number;
-  blockEnd: number;
-  blockKind: string;
-  charStart: number;
-  charEnd: number;
   prefix: string;
   suffix: string;
   order: number;
@@ -254,6 +247,56 @@ function wikilinkDisplay(raw: string): string {
   return noMd.replace(/#/g, ' > ');
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+  copy: '©',
+  reg: '®',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  laquo: '«',
+  raquo: '»',
+  times: '×',
+  divide: '÷',
+  middot: '·',
+};
+
+function decodeEntityAt(text: string, index: number): { value: string; length: number } | null {
+  if (text[index] !== '&') return null;
+  const m = /^&(?:#x([0-9a-fA-F]+)|#(\d+)|([A-Za-z][A-Za-z0-9]+));/.exec(text.slice(index));
+  if (!m) return null;
+  const raw = m[0];
+  if (m[1]) {
+    const code = Number.parseInt(m[1], 16);
+    if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+      try {
+        return { value: String.fromCodePoint(code), length: raw.length };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  if (m[2]) {
+    const code = Number.parseInt(m[2], 10);
+    if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+      try {
+        return { value: String.fromCodePoint(code), length: raw.length };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  const named = NAMED_ENTITIES[m[3]!];
+  return named ? { value: named, length: raw.length } : null;
+}
+
 function scanInline(
   text: string,
   offset: number,
@@ -435,6 +478,19 @@ function scanInline(
       }
     }
 
+    const entity = ch === '&' ? decodeEntityAt(text, i) : null;
+    if (entity) {
+      for (const decoded of entity.value) {
+        out.chars.push({
+          ch: decoded,
+          srcStart: offset + i,
+          srcEnd: offset + i + entity.length,
+        });
+      }
+      i += entity.length;
+      continue;
+    }
+
     out.chars.push({ ch, srcStart: offset + i, srcEnd: offset + i + 1 });
     i += 1;
   }
@@ -446,7 +502,6 @@ function makeBlock(
   contentStart: number,
   contentEnd: number,
   lines: Array<{ text: string; start: number; end: number }>,
-  source: string,
 ): ParsedBlock {
   const chars: MappedChar[] = [];
   const tokens: AtomicToken[] = [];
@@ -500,8 +555,6 @@ function makeBlock(
       block,
     });
   }
-  // 引用 source 以避免严格未使用参数报错（也用于未来扩展）
-  void source;
   return block;
 }
 
@@ -525,7 +578,8 @@ function isSpecialBlockStart(lines: LineInfo[], idx: number): boolean {
   const text = lines[idx]!.text;
   if (!text.trim()) return true;
   if (isFence(text)) return true;
-  if (/^\s{0,3}\$\$\s*$/.test(text)) return true;
+  if (/^(?: {4}|\t)/.test(text)) return true;
+  if (/^\s{0,3}\$\$/.test(text)) return true;
   if (/^\s{0,3}#{1,6}\s+/.test(text)) return true;
   if (/^\s{0,3}(?:[-*+]|\d+[.)])\s+/.test(text)) return true;
   if (/^\s{0,3}>/.test(text)) return true;
@@ -564,6 +618,21 @@ function parseBlocks(source: string): ParsedBlock[] {
       continue;
     }
 
+    if (/^(?: {4}|\t)/.test(text)) {
+      const codeLines: Array<LineInfo> = [];
+      let j = i;
+      while (j < lines.length && /^(?: {4}|\t)/.test(lines[j]!.text)) {
+        const ln = lines[j]!;
+        codeLines.push({ start: ln.start, end: ln.end, text: ln.text });
+        j += 1;
+      }
+      const start = codeLines[0]!.start;
+      const end = codeLines[codeLines.length - 1]!.end;
+      blocks.push(makeBlock('code', false, start, end, codeLines));
+      i = j;
+      continue;
+    }
+
     const fence = isFence(text);
     if (fence) {
       const codeLines: Array<LineInfo> = [];
@@ -578,22 +647,28 @@ function parseBlocks(source: string): ParsedBlock[] {
       }
       const start = codeLines[0]?.start ?? line.end;
       const end = codeLines[codeLines.length - 1]?.end ?? line.end;
-      blocks.push(makeBlock('code', false, start, end, codeLines, source));
+      blocks.push(makeBlock('code', false, start, end, codeLines));
       i = j < lines.length ? j + 1 : lines.length;
       continue;
     }
 
-    if (/^\s{0,3}\$\$\s*$/.test(text)) {
-      const mathLines: Array<LineInfo> = [];
+    if (/^\s{0,3}\$\$/.test(text)) {
+      const openAt = text.indexOf('$$');
+      const afterOpen = text.slice(openAt + 2);
+      const mathLines: Array<LineInfo> = [{ start: line.start, end: line.end, text }];
       let j = i + 1;
-      while (j < lines.length && !/^\s{0,3}\$\$\s*$/.test(lines[j]!.text)) {
-        mathLines.push({ start: lines[j]!.start, end: lines[j]!.end, text: lines[j]!.text });
-        j += 1;
+      if (!afterOpen.includes('$$')) {
+        while (j < lines.length) {
+          const ln = lines[j]!;
+          mathLines.push({ start: ln.start, end: ln.end, text: ln.text });
+          j += 1;
+          if (ln.text.includes('$$')) break;
+        }
       }
-      const start = mathLines[0]?.start ?? line.end;
-      const end = mathLines[mathLines.length - 1]?.end ?? line.end;
-      blocks.push(makeBlock('math', false, start, end, mathLines, source));
-      i = j < lines.length ? j + 1 : lines.length;
+      const start = mathLines[0]!.start;
+      const end = mathLines[mathLines.length - 1]!.end;
+      blocks.push(makeBlock('math', false, start, end, mathLines));
+      i = j;
       continue;
     }
 
@@ -606,16 +681,23 @@ function parseBlocks(source: string): ParsedBlock[] {
       }
       const start = tableLines[0]!.start;
       const end = tableLines[tableLines.length - 1]!.end;
-      blocks.push(makeBlock('table', false, start, end, tableLines, source));
+      blocks.push(makeBlock('table', false, start, end, tableLines));
       i = j;
       continue;
     }
 
     if (/^\s{0,3}<(?:\!--|\/?[A-Za-z][\w:-]*)/.test(text)) {
-      blocks.push(
-        makeBlock('html', false, line.start, line.end, [{ start: line.start, end: line.end, text }], source),
-      );
-      i += 1;
+      const htmlLines: Array<LineInfo> = [];
+      let j = i;
+      while (j < lines.length && lines[j]!.text.trim()) {
+        const ln = lines[j]!;
+        htmlLines.push({ start: ln.start, end: ln.end, text: ln.text });
+        j += 1;
+      }
+      const start = htmlLines[0]!.start;
+      const end = htmlLines[htmlLines.length - 1]!.end;
+      blocks.push(makeBlock('html', false, start, end, htmlLines));
+      i = j;
       continue;
     }
 
@@ -630,7 +712,6 @@ function parseBlocks(source: string): ParsedBlock[] {
           line.start + prefixLen,
           line.start + prefixLen + content.length,
           [{ start: line.start + prefixLen, end: line.start + prefixLen + content.length, text: content }],
-          source,
         ),
       );
       i += 1;
@@ -648,7 +729,6 @@ function parseBlocks(source: string): ParsedBlock[] {
           line.start + prefixLen,
           line.start + prefixLen + content.length,
           [{ start: line.start + prefixLen, end: line.start + prefixLen + content.length, text: content }],
-          source,
         ),
       );
       i += 1;
@@ -659,7 +739,8 @@ function parseBlocks(source: string): ParsedBlock[] {
     if (quote) {
       const contentStart = line.start + quote.contentStart;
       const content = quote.content;
-      if (/^\[![^\]]+\][+-]?(?:\s.*)?$/.test(content)) {
+      const isCalloutTitle = /^\[![^\]]+\][+-]?(?:\s.*)?$/.test(content);
+      if (isCalloutTitle) {
         blocks.push(
           makeBlock(
             'callout-title',
@@ -667,21 +748,33 @@ function parseBlocks(source: string): ParsedBlock[] {
             contentStart,
             contentStart + content.length,
             [{ start: contentStart, end: contentStart + content.length, text: content }],
-            source,
           ),
         );
         i += 1;
         continue;
       }
-      const lineInfo = {
-        start: contentStart,
-        end: contentStart + content.length,
-        text: content,
-      };
-      blocks.push(
-        makeBlock('blockquote', true, contentStart, contentStart + content.length, [lineInfo], source),
-      );
-      i += 1;
+      if (!content.trim()) {
+        i += 1;
+        continue;
+      }
+      const quoteLines: Array<LineInfo> = [];
+      let j = i;
+      while (j < lines.length) {
+        const nextQuote = stripQuotePrefix(lines[j]!.text);
+        if (!nextQuote || !nextQuote.content.trim()) break;
+        if (/^\[![^\]]+\][+-]?(?:\s.*)?$/.test(nextQuote.content)) break;
+        const startAt = lines[j]!.start + nextQuote.contentStart;
+        quoteLines.push({
+          start: startAt,
+          end: startAt + nextQuote.content.length,
+          text: nextQuote.content,
+        });
+        j += 1;
+      }
+      const start = quoteLines[0]!.start;
+      const end = quoteLines[quoteLines.length - 1]!.end;
+      blocks.push(makeBlock('blockquote', true, start, end, quoteLines));
+      i = j;
       continue;
     }
 
@@ -690,22 +783,21 @@ function parseBlocks(source: string): ParsedBlock[] {
     let j = i;
     while (j < lines.length) {
       if (!lines[j]!.text.trim()) break;
-      if (j > i + 0 && isSpecialBlockStart(lines, j)) break;
-      if (j === i && isSpecialBlockStart(lines, j)) break;
+      if (isSpecialBlockStart(lines, j)) break;
       paraLines.push({ start: lines[j]!.start, end: lines[j]!.end, text: lines[j]!.text });
       j += 1;
     }
     if (!paraLines.length) {
       // 无法识别为任何块：整行按不支持处理，避免死循环
       blocks.push(
-        makeBlock('html', false, line.start, line.end, [{ start: line.start, end: line.end, text }], source),
+        makeBlock('html', false, line.start, line.end, [{ start: line.start, end: line.end, text }]),
       );
       i += 1;
       continue;
     }
     const contentStart = paraLines[0]!.start;
     const contentEnd = paraLines[paraLines.length - 1]!.end;
-    blocks.push(makeBlock('paragraph', true, contentStart, contentEnd, paraLines, source));
+    blocks.push(makeBlock('paragraph', true, contentStart, contentEnd, paraLines));
     i = j;
   }
 
@@ -727,13 +819,6 @@ export function parseNativeHighlights(markdown: string, path = ''): NativeHighli
         text: h.text,
         sourceStart: h.sourceStart,
         sourceEnd: h.sourceEnd,
-        innerStart: h.innerStart,
-        innerEnd: h.innerEnd,
-        blockStart: block.contentStart,
-        blockEnd: block.contentEnd,
-        blockKind: block.kind,
-        charStart: h.charStart,
-        charEnd: h.charEnd,
         prefix: before,
         suffix: after,
         order,
@@ -765,11 +850,10 @@ function findQuoteInBlock(
   quote: string,
   prefix: string,
   suffix: string,
-): { start: number; end: number } | null {
+): { start: number; end: number; score: number } | null {
   if (!quote) return null;
   let from = 0;
-  let best: { start: number; end: number } | null = null;
-  let bestScore = -1;
+  let best: { start: number; end: number; score: number } | null = null;
   while (from <= block.text.length) {
     const idx = block.text.indexOf(quote, from);
     if (idx < 0) break;
@@ -777,9 +861,8 @@ function findQuoteInBlock(
     const before = block.text.slice(Math.max(0, idx - prefix.length), idx);
     const after = block.text.slice(end, end + suffix.length);
     const score = commonSuffix(before, prefix) + commonPrefix(after, suffix);
-    if (score > bestScore) {
-      bestScore = score;
-      best = { start: idx, end };
+    if (!best || score > best.score) {
+      best = { start: idx, end, score };
     }
     from = idx + Math.max(1, quote.length);
   }
@@ -811,7 +894,7 @@ function findBlockForSegment(
   const scored: Array<{ block: ParsedBlock; start: number; end: number; score: number }> = [];
   for (const block of blocks) {
     const found = findQuoteInBlock(block, quote, prefix, suffix);
-    if (found) scored.push({ block, ...found, score: 1 });
+    if (found) scored.push({ block, ...found });
   }
   if (!scored.length) return fail('selectionNotFound');
   scored.sort((a, b) => b.score - a.score);
@@ -1055,8 +1138,8 @@ export function planBaseHighlightDelete(
     content,
     block.contentStart,
     [
-      { start: existing.sourceStart, end: existing.innerStart },
-      { start: existing.innerEnd, end: existing.sourceEnd },
+      { start: existing.sourceStart, end: existing.sourceStart + 2 },
+      { start: existing.sourceEnd - 2, end: existing.sourceEnd },
     ],
     [],
   );

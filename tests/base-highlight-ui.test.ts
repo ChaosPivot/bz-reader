@@ -4,7 +4,7 @@ import { viewSidebar } from '../src/shell/render/sidebar';
 import { toolbarHtml } from '../src/shell/text-toolbar';
 import { nativeMarksOf } from '../src/shell/domain';
 import { parseNativeHighlights } from '../src/data/base-highlight';
-import { setBaseHighlights, getBaseHighlights, clearBaseHighlights } from '../src/shell/base-highlights';
+import { setBaseHighlights, getBaseHighlights, clearBaseHighlights, nativeHighlightBarHtml } from '../src/shell/base-highlights';
 
 function baseBook(): ReaderBook {
   return {
@@ -108,6 +108,25 @@ describe('base 书原生高亮 · 侧栏与工具条（01 / 02 / 04）', () => {
     });
     expect(remove).toContain('data-act="selhl"');
     expect(remove).toContain('取消高亮');
+  });
+
+  it('正文原生高亮简化工具条只生成复制文字/删除高亮两颗按钮', () => {
+    const html = nativeHighlightBarHtml({
+      path: 'Books/one.md',
+      sourceStart: 4,
+      sourceEnd: 14,
+      text: '渲染纯文字',
+    });
+    const acts = [...html.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
+    expect(acts).toEqual(['basehlcopy', 'basehldel']);
+    expect(html).toContain('复制文字');
+    expect(html).toContain('删除高亮');
+    expect(html).toContain('data-text="渲染纯文字"');
+    expect(html).toContain('data-path="Books/one.md"');
+    expect(html).toContain('data-start="4"');
+    expect(html).toContain('data-end="14"');
+    expect(html).not.toContain('selidea');
+    expect(html).not.toContain('hlcolor');
   });
 
   it('按书缓存 base 派生列表；清空后为空', () => {

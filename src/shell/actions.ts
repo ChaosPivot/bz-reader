@@ -3678,16 +3678,8 @@ export function dispatchAction(
       if (d.text) void copyText(d.text);
       break;
     }
+    case 'basedel':
     case 'basehldel': {
-      const src = getShellSource();
-      if (!d.path || !src?.deleteBaseHighlight) {
-        notify(t('notice.mark.gone'), 'info');
-        break;
-      }
-      void src.deleteBaseHighlight(d.path, Number(d.start) || 0, Number(d.end) || 0);
-      break;
-    }
-    case 'basedel': {
       const src = getShellSource();
       if (!d.path || !src?.deleteBaseHighlight) {
         notify(t('notice.mark.gone'), 'info');

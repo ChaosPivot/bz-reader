@@ -262,8 +262,9 @@ function highlightRowHtml(m: MarkRow): string {
   const delAttrs = m.nativeTarget
     ? `data-act="basedel" data-path="${esc(m.nativeTarget.path)}" data-start="${m.nativeTarget.sourceStart}" data-end="${m.nativeTarget.sourceEnd}" data-book="${esc(m.bookId)}"`
     : `data-act="delmark" data-id="${esc(m.id)}"`;
+  const dot = m.native ? '' : `<i class="dot" style="background:${m.css}"></i>`;
   return `<div class="bzs-hlit" style="--c:${m.css}" ${jumpAttrs} role="button" tabindex="0">
-              <span class="tx"><i class="dot" style="background:${m.css}"></i>${esc(m.text)}</span>
+              <span class="tx">${dot}${esc(m.text)}</span>
               ${m.comment ? `<span class="cm"><b>${t('side.ideaTag')}</b><span class="cmm">${esc(m.comment)}</span></span>` : ''}
               ${kbViewButtonsHtml(m.kb)}
               <button class="x" ${delAttrs}><span class="bzs-sr-only">${t('side.delete')}</span>${ico('x')}</button>
@@ -869,10 +870,17 @@ function aiBody(v: SidebarView): string {
   return idx.state === 'ready' ? indexChat(v, idx) : indexBody(v, idx);
 }
 
+function baseHighlightsFor(
+  book: ReaderBook,
+  provided?: readonly BaseNativeHighlightItem[],
+): readonly BaseNativeHighlightItem[] {
+  return provided ?? getBaseHighlights(book.id);
+}
+
 export function viewSidebar(v: SidebarView): string {
   const book = v.book;
   const isBase = book?.fileRef?.format === 'base';
-  const nativeHighlights = isBase ? (v.nativeHighlights ?? getBaseHighlights(book.id)) : [];
+  const nativeHighlights = isBase && book ? baseHighlightsFor(book, v.nativeHighlights) : [];
   const tab = isBase && v.tab === 'ai' ? 'toc' : v.tab;
   const title = book ? book.meta.title || t('side.untitled') : t('side.noBook');
   const author = book?.meta.author ? `<span class="author">${esc(book.meta.author)}</span>` : '';
@@ -986,7 +994,7 @@ export function attachSidebarAuto(
   const host = root.querySelector<HTMLElement>('[data-role="hlroot"]');
   if (!host) return null;
   const rows = book.fileRef?.format === 'base'
-    ? nativeMarksOf(book, nativeHighlights ?? getBaseHighlights(book.id))
+    ? nativeMarksOf(book, baseHighlightsFor(book, nativeHighlights))
     : marksOf(book, sort);
   const groups = groupByChapter(rows);
   let groupSentinel: HTMLElement | null = null;

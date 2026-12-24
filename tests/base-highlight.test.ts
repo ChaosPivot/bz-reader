@@ -24,7 +24,7 @@ describe('parseNativeHighlights · 原生 == 解析', () => {
     expect(hs[1]!.prefix).toContain('粗');
     expect(hs[1]!.suffix).toContain('体');
     for (const h of hs) {
-      const inner = md.slice(h.innerStart, h.innerEnd);
+      const inner = md.slice(h.sourceStart + 2, h.sourceEnd - 2);
       expect(md.slice(h.sourceStart, h.sourceStart + 2)).toBe('==');
       expect(md.slice(h.sourceEnd - 2, h.sourceEnd)).toBe('==');
       expect(inner.length).toBeGreaterThan(0);
@@ -35,6 +35,30 @@ describe('parseNativeHighlights · 原生 == 解析', () => {
     const md = `---\ntitle: ==front==\n---\n\n\`\`\`\n==code==\n\`\`\`\n\n| a | b |\n| --- | --- |\n| ==table== | x |\n\n$$\n==math==\n$$\n\n$==inline==$ \`==ic==\` <span>==html==</span> ![[==embed==]] ![==img==](x.png)\n\n正常 ==ok==\n`;
     const hs = parseNativeHighlights(md);
     expect(hs.map((h) => h.text)).toEqual(['ok']);
+  });
+
+  it('忽略多行数学块、续行 HTML 块与缩进代码块中的 ==', () => {
+    const md = `$$x\n==math==\nz$$\n\n<div>\n==html==\n<span>inline</span>\n</div>\n\n    ==indented==\n\n==ok==\n`;
+    expect(parseNativeHighlights(md).map((h) => h.text)).toEqual(['ok']);
+  });
+
+  it('实体解码后纯文字与 DOM 文本一致（&amp; / &#39; / &lt;）', () => {
+    const md = `A &amp; ==B &lt; C&#39;== D`;
+    const hs = parseNativeHighlights(md);
+    expect(hs.map((h) => h.text)).toEqual(["B < C'"]);
+    expect(hs[0]!.prefix).toBe('A & ');
+  });
+
+  it('多行引用块合并为一个可映射块，软换行可写回', () => {
+    const md = '> 第一行\n> 第二行\n\n尾段';
+    const blockText = '第一行\n第二行';
+    const res = planBaseHighlightToggle(md, {
+      blocks: blocks({ text: blockText, start: 0, end: blockText.length }),
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.markdown).toBe('> ==第一行\n> 第二行==\n\n尾段');
+    expect(res.highlights.map((h) => h.text)).toEqual([blockText]);
   });
 
   it('转义、空高亮与未闭合标记安全忽略', () => {
@@ -200,6 +224,16 @@ describe('planBaseHighlightToggle · 跨块、拒绝与原子性', () => {
       blocks: blocks({ text: 'a', start: 0, end: 1, unsupported: 'unsupportedBlock' }),
     });
     expect(table.ok).toBe(false);
+  });
+
+  it('非精确块匹配时用上下文分数消歧，而不是一律报歧义', () => {
+    const md = 'first alpha beta\n\nsecond alpha gamma';
+    const res = planBaseHighlightToggle(md, {
+      blocks: blocks({ text: 'xx alpha beta', start: 3, end: 8 }),
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.markdown).toBe('first ==alpha== beta\n\nsecond alpha gamma');
   });
 
   it('空选区返回 emptySelection；已定位但无可变化返回错误', () => {

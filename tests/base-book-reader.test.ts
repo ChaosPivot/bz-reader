@@ -569,6 +569,30 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     expect(files['Books/one.md']).toBe(before);
   });
 
+  it('引用块/callout 正文可选中写回：wrapper 与内部 p 同名也不误判 occurrence', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '> [!note] 提示标题\n> 引用正文\n\n尾段文字',
+    };
+    const app = makeApp(files);
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const p = body.querySelector('blockquote p')!;
+    const textNode = p.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 4);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const res = await host.toggleNativeHighlight('toggle');
+    expect(res.ok).toBe(true);
+    expect(files['Books/one.md']).toBe('> [!note] 提示标题\n> ==引用正文==\n\n尾段文字');
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['引用正文']);
+  });
+
   it('外部改写导致 stale 原子拒绝；按位置删除原生高亮；手动刷新重读源文', async () => {
     const files: Record<string, string> = {
       'Books/index.base': ALL_BOOKS,

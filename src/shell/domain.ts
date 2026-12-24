@@ -62,12 +62,20 @@ export function penCss(color?: string): string {
   return colorCss(color);
 }
 
+function displayTitle(book: ReaderBook): string {
+  return book.meta.title || '未命名';
+}
+
+function displayAuthor(book: ReaderBook): string {
+  return book.meta.author || '佚名';
+}
+
 export function markRow(book: ReaderBook, h: Highlight): MarkRow {
   return {
     id: h.id,
     bookId: book.id,
-    bookTitle: book.meta.title || '未命名',
-    bookAuthor: book.meta.author || '佚名',
+    bookTitle: displayTitle(book),
+    bookAuthor: displayAuthor(book),
     text: h.text,
     comment: h.comment?.trim() || '',
     tags: parseIdeaTags(h.comment),
@@ -107,29 +115,30 @@ export function nativeMarksOf(
   book: ReaderBook,
   entries: readonly BaseNativeHighlightItem[],
 ): MarkRow[] {
-  const first = HIGHLIGHT_COLORS[0] ?? { value: 'amber' };
-  return entries.map((h) => {
-    const base: Highlight = {
-      id: `${h.path}:${h.sourceStart}:${h.sourceEnd}`,
-      text: h.text,
-      cfiRange: encodeBaseQuoteLocator({
-        v: 1,
-        path: h.path,
-        quote: h.text,
-        prefix: h.prefix,
-        suffix: h.suffix,
-      }),
-      chapterTitle: h.chapterTitle?.trim() || NO_CHAPTER,
-      chapterIndex: h.chapterIndex ?? 0,
-      color: first.value,
-      createdAt: h.order,
-    };
-    return {
-      ...markRow(book, base),
-      native: true,
-      nativeTarget: { path: h.path, sourceStart: h.sourceStart, sourceEnd: h.sourceEnd },
-    };
-  });
+  const defaultColor = HIGHLIGHT_COLORS[0]!.value;
+  return entries.map((h) => ({
+    id: `${h.path}:${h.sourceStart}:${h.sourceEnd}`,
+    bookId: book.id,
+    bookTitle: displayTitle(book),
+    bookAuthor: displayAuthor(book),
+    text: h.text,
+    comment: '',
+    color: defaultColor,
+    colorLabel: penLabel(defaultColor),
+    css: penCss(defaultColor),
+    chapterTitle: h.chapterTitle?.trim() || NO_CHAPTER,
+    chapterIndex: h.chapterIndex ?? 0,
+    createdAt: h.order,
+    cfiRange: encodeBaseQuoteLocator({
+      v: 1,
+      path: h.path,
+      quote: h.text,
+      prefix: h.prefix,
+      suffix: h.suffix,
+    }),
+    native: true,
+    nativeTarget: { path: h.path, sourceStart: h.sourceStart, sourceEnd: h.sourceEnd },
+  }));
 }
 
 /** 全库标注，时间倒序（笔记页默认的「最近写过」） */

@@ -29,9 +29,9 @@ import {
   parseNativeHighlights,
   planBaseHighlightDelete,
   planBaseHighlightToggle,
-  type BaseHighlightActionError,
   type BaseHighlightActionResult,
   type BaseHighlightError,
+  type BaseHighlightPlanResult,
   type BaseNativeHighlightItem,
   type BaseSelectionBlock,
   type NativeHighlight,
@@ -157,7 +157,6 @@ export class BaseBookEngineHost implements ReaderEngine {
   private renderSeq = 0;
   private destroyed = false;
   private suppressScroll = false;
-  private annotations: HostAnnotation[] = [];
   private selectionTimer: ReturnType<typeof setTimeout> | null = null;
   private sourceByPath = new Map<string, string>();
   private nativeByPath = new Map<string, NativeHighlight[]>();
@@ -332,9 +331,8 @@ export class BaseBookEngineHost implements ReaderEngine {
         event.preventDefault();
         return;
       }
-      if (!anyMark.classList.contains('bzr-base-hl')) {
+      if (!anyMark.classList.contains('bzr-base-hl') && this.tapNativeHighlight(anyMark)) {
         event.preventDefault();
-        this.tapNativeHighlight(anyMark);
         return;
       }
     }
@@ -1024,28 +1022,45 @@ export class BaseBookEngineHost implements ReaderEngine {
     return true;
   }
 
-  setAnnotations(list: HostAnnotation[]): void {
+  setAnnotations(_list: HostAnnotation[]): void {
     /* base 书高亮以源笔记原生 == 为唯一真相；旧 BookNotes 高亮不再叠加渲染 */
-    this.annotations = Array.isArray(list) ? list.slice() : [];
   }
 
-  findHighlightAt(_cfiRange: string): HTMLElement | null {
-    return null;
+  clearSelection(): void {
+    const sel = this.rootEl?.ownerDocument.getSelection?.();
+    sel?.removeAllRanges?.();
   }
 
-  private tapNativeHighlight(mark: HTMLElement): void {
+  private tapNativeHighlight(mark: HTMLElement): boolean {
     const body = this.bodyEl;
     const chapter = this.chapters[this.index];
-    if (!body || !chapter) return;
+    if (!body || !chapter) return false;
     const entries = this.nativeByPath.get(chapter.path) ?? [];
+    if (!entries.length) return false;
+    if (mark.closest('pre, table, td, th, .callout-title, .internal-embed, .math, .math-block, mjx-container')) {
+      return false;
+    }
     const marks = Array.from(body.querySelectorAll<HTMLElement>('mark')).filter(
-      (m) => !m.classList.contains('bzr-base-search-hit') && !m.classList.contains('bzr-base-hl'),
+      (m) =>
+        !m.classList.contains('bzr-base-search-hit') &&
+        !m.classList.contains('bzr-base-hl') &&
+        !m.closest('pre, table, td, th, .callout-title, .internal-embed, .math, .math-block, mjx-container'),
     );
     const domIndex = marks.indexOf(mark);
     const markText = mark.textContent ?? '';
     let hit = domIndex >= 0 ? entries[domIndex] : undefined;
-    if (!hit || hit.text !== markText) hit = entries.find((h) => h.text === markText);
-    if (!hit) return;
+    if (!hit || hit.text !== markText) {
+      const matching = entries.filter((h) => h.text === markText);
+      if (matching.length === 1) hit = matching[0];
+      else if (matching.length > 1) {
+        const sameMarks = marks.filter((m) => (m.textContent ?? '') === markText);
+        const occurrence = sameMarks.indexOf(mark);
+        hit = occurrence >= 0 ? matching[occurrence] : undefined;
+      } else {
+        hit = undefined;
+      }
+    }
+    if (!hit) return false;
     const info: NativeHighlightTapInfo = {
       path: chapter.path,
       sourceStart: hit.sourceStart,
@@ -1054,6 +1069,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       anchor: rectOfEl(mark),
     };
     this.opts?.onNativeHighlightTap?.(info);
+    return true;
   }
 
   private async processSource(path: string, fn: (data: string) => string): Promise<string> {
@@ -1082,18 +1098,16 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.notifyNativeHighlights();
   }
 
-  async toggleNativeHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<BaseHighlightActionResult> {
-    const chapter = this.chapters[this.index];
-    if (!chapter) return { ok: false, error: { code: 'selectionNotFound' } };
-    const blocks = this.pendingNativeSelection;
-    if (!blocks || !blocks.length) return { ok: false, error: { code: 'emptySelection' } };
-    const path = chapter.path;
+  private async applyHighlightPlan(
+    path: string,
+    build: (markdown: string) => BaseHighlightPlanResult,
+  ): Promise<BaseHighlightActionResult> {
     const previous = this.sourceByPath.get(path);
     if (previous === undefined) return { ok: false, error: { code: 'stale' } };
     try {
       const next = await this.processSource(path, (data) => {
         if (data !== previous) throw new StaleSourceError();
-        const plan = planBaseHighlightToggle(data, { path, blocks }, mode);
+        const plan = build(data);
         if (!plan.ok) throw new PlanFailureError(plan.error);
         return plan.markdown;
       });
@@ -1105,6 +1119,17 @@ export class BaseBookEngineHost implements ReaderEngine {
       if (error instanceof StaleSourceError) return { ok: false, error: { code: 'stale' } };
       return { ok: false, error: { code: 'writeFailed', detail: errorMessage(error) } };
     }
+  }
+
+  async toggleNativeHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<BaseHighlightActionResult> {
+    const chapter = this.chapters[this.index];
+    if (!chapter) return { ok: false, error: { code: 'selectionNotFound' } };
+    const blocks = this.pendingNativeSelection;
+    if (!blocks || !blocks.length) return { ok: false, error: { code: 'emptySelection' } };
+    const path = chapter.path;
+    return this.applyHighlightPlan(path, (data) =>
+      planBaseHighlightToggle(data, { path, blocks }, mode),
+    );
   }
 
   async deleteNativeHighlight(
@@ -1112,57 +1137,54 @@ export class BaseBookEngineHost implements ReaderEngine {
     sourceStart: number,
     sourceEnd: number,
   ): Promise<BaseHighlightActionResult> {
-    const previous = this.sourceByPath.get(path) ?? '';
-    try {
-      const next = await this.processSource(path, (data) => {
-        if (data !== previous) throw new StaleSourceError();
-        const plan = planBaseHighlightDelete(data, path, { sourceStart, sourceEnd });
-        if (!plan.ok) throw new PlanFailureError(plan.error);
-        return plan.markdown;
-      });
-      this.updateNoteCache(path, next);
-      await this.afterSourceEdit(path);
-      return { ok: true };
-    } catch (error) {
-      if (error instanceof PlanFailureError) return { ok: false, error: error.error };
-      if (error instanceof StaleSourceError) return { ok: false, error: { code: 'stale' } };
-      return { ok: false, error: { code: 'writeFailed', detail: errorMessage(error) } };
-    }
-  }
-
-  clearSelection(): void {
-    const sel = this.rootEl?.ownerDocument.getSelection?.();
-    sel?.removeAllRanges?.();
+    return this.applyHighlightPlan(path, (data) =>
+      planBaseHighlightDelete(data, path, { sourceStart, sourceEnd }),
+    );
   }
 
   private collectSelectionBlocks(range: Range): BaseSelectionBlock[] | undefined {
     const body = this.bodyEl;
     if (!body) return undefined;
     const doc = body.ownerDocument;
-    const findBlock = (node: Node): { el: HTMLElement; unsupported?: BaseSelectionBlock['unsupported'] } | null => {
+    const findBlock = (
+      node: Node,
+    ): { el: HTMLElement; unsupported?: BaseSelectionBlock['unsupported'] } | null => {
+      const parent = node.parentElement;
+      if (!parent) return null;
+      const blocked = parent.closest<HTMLElement>('pre, table, td, th, .callout-title');
+      if (blocked && body.contains(blocked)) {
+        return { el: blocked, unsupported: 'unsupportedBlock' };
+      }
+      const math = parent.closest<HTMLElement>('.math, .math-block, mjx-container');
+      if (math && body.contains(math)) {
+        const blockLevel =
+          math.classList.contains('math-block') ||
+          math.tagName === 'DIV' ||
+          math.getAttribute('display') === 'block' ||
+          math.getAttribute('display') === 'true';
+        return { el: math, unsupported: blockLevel ? 'unsupportedBlock' : 'unsupportedInline' };
+      }
+      const embed = parent.closest<HTMLElement>('.internal-embed');
+      if (embed && body.contains(embed)) {
+        return { el: embed, unsupported: 'unsupportedInline' };
+      }
       let cur: Node | null = node.parentNode;
       while (cur && cur !== body) {
         if (cur.nodeType === 1) {
           const el = cur as HTMLElement;
           const tag = el.tagName;
           if (
-            el.closest('mjx-container, .math, .internal-embed, .callout-title') &&
-            (el.matches('mjx-container, .math, .internal-embed, .callout-title') ||
-              el.closest('.callout-title') === el)
+            tag === 'P' ||
+            tag === 'H1' ||
+            tag === 'H2' ||
+            tag === 'H3' ||
+            tag === 'H4' ||
+            tag === 'H5' ||
+            tag === 'H6' ||
+            tag === 'LI' ||
+            tag === 'BLOCKQUOTE' ||
+            el.classList.contains('callout-content')
           ) {
-            const inside = el.closest('.callout-title');
-            return {
-              el: (inside ?? el) as HTMLElement,
-              unsupported: inside ? 'unsupportedBlock' : 'unsupportedInline',
-            };
-          }
-          if (tag === 'PRE' || tag === 'TABLE' || tag === 'TD' || tag === 'TH') {
-            return { el, unsupported: 'unsupportedBlock' };
-          }
-          if (el.classList.contains('callout-title')) {
-            return { el, unsupported: 'unsupportedBlock' };
-          }
-          if (tag === 'P' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6' || tag === 'LI' || tag === 'BLOCKQUOTE' || el.classList.contains('callout-content')) {
             return { el };
           }
         }
@@ -1175,30 +1197,32 @@ export class BaseBookEngineHost implements ReaderEngine {
     let node = walker.nextNode() as Text | null;
     while (node) {
       if (range.intersectsNode?.(node)) {
-        const a = range.comparePoint(node, 0);
-        const b = range.comparePoint(node, node.data.length);
-        if (!(a > 0 || b < 0)) {
+        const startCmp = range.comparePoint(node, 0);
+        const endCmp = range.comparePoint(node, node.data.length);
+        if (!(startCmp > 0 || endCmp < 0)) {
           const found = findBlock(node);
           if (found) {
             const blockEl = found.el;
-            const tw = doc.createTreeWalker(blockEl, 4);
-            let tn = tw.nextNode() as Text | null;
+            const textWalker = doc.createTreeWalker(blockEl, 4);
+            let childText = textWalker.nextNode() as Text | null;
             let total = 0;
             const starts = new Map<Text, number>();
-            while (tn) {
-              starts.set(tn, total);
-              total += tn.data.length;
-              tn = tw.nextNode() as Text | null;
+            while (childText) {
+              starts.set(childText, total);
+              total += childText.data.length;
+              childText = textWalker.nextNode() as Text | null;
             }
-            const from = node === range.startContainer && a < 0 ? range.startOffset : 0;
-            const to = node === range.endContainer && b > 0 ? range.endOffset : node.data.length;
+            const from =
+              node === range.startContainer && startCmp < 0 ? range.startOffset : 0;
+            const to =
+              node === range.endContainer && endCmp > 0 ? range.endOffset : node.data.length;
             const nodeStart = starts.get(node) ?? 0;
-            const s = nodeStart + Math.max(0, from);
-            const e = nodeStart + Math.min(node.data.length, to);
-            if (e > s) {
-              const entry = groups.get(blockEl) ?? { start: s, end: e };
-              entry.start = Math.min(entry.start, s);
-              entry.end = Math.max(entry.end, e);
+            const rangeStart = nodeStart + Math.max(0, from);
+            const rangeEnd = nodeStart + Math.min(node.data.length, to);
+            if (rangeEnd > rangeStart) {
+              const entry = groups.get(blockEl) ?? { start: rangeStart, end: rangeEnd };
+              entry.start = Math.min(entry.start, rangeStart);
+              entry.end = Math.max(entry.end, rangeEnd);
               if (found.unsupported) entry.unsupported = found.unsupported;
               groups.set(blockEl, entry);
             }
@@ -1208,11 +1232,24 @@ export class BaseBookEngineHost implements ReaderEngine {
       node = walker.nextNode() as Text | null;
     }
     if (!groups.size) return undefined;
-    const blockEls = Array.from(body.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, td, th, .callout-title, .callout-content'));
+    const blockEls = Array.from(
+      body.querySelectorAll<HTMLElement>(
+        'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, td, th, .callout-title, .callout-content',
+      ),
+    );
+    const leafTexts = blockEls.filter(
+      (candidate) =>
+        !blockEls.some(
+          (other) =>
+            other !== candidate &&
+            candidate.contains(other) &&
+            (other.textContent ?? '') === (candidate.textContent ?? ''),
+        ),
+    );
     const out: BaseSelectionBlock[] = [];
     for (const [el, info] of groups) {
       const text = el.textContent ?? '';
-      const same = blockEls.filter((candidate) => (candidate.textContent ?? '') === text);
+      const same = leafTexts.filter((candidate) => (candidate.textContent ?? '') === text);
       const occurrence = Math.max(0, same.indexOf(el));
       out.push({
         text,
@@ -1417,7 +1454,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.hrefs = [];
     this.index = 0;
     this.phase = 'idle';
-    this.annotations = [];
     this.lastBasePath = '';
     this.wordCount = 0;
     this.sourceByPath.clear();

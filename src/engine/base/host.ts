@@ -1188,9 +1188,10 @@ export class BaseBookEngineHost implements ReaderEngine {
 
   private highlightColorOfMark(mark: HTMLElement): string | undefined {
     const stored = mark.dataset.bzrColor;
-    if (stored && stored in OBSIDIAN_HIGHLIGHT_ATTRS) return OBSIDIAN_HIGHLIGHT_ATTRS[stored];
-    if (stored) return stored;
-    return OBSIDIAN_HIGHLIGHT_ATTRS[(mark.getAttribute('data-highlight') ?? '').toLowerCase()];
+    if (stored) return OBSIDIAN_HIGHLIGHT_ATTRS[stored] ?? stored;
+    const attr = OBSIDIAN_HIGHLIGHT_ATTRS[(mark.getAttribute('data-highlight') ?? '').toLowerCase()];
+    /* 落在已有高亮内但读不出颜色时按默认高亮（amber）亮第一颗色点 */
+    return attr ?? 'amber';
   }
 
   private tapNativeHighlight(mark: HTMLElement): boolean {

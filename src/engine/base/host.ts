@@ -179,6 +179,11 @@ export class BaseBookEngineHost implements ReaderEngine {
   private container: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
+  /* PoC（iframe 隔离）：正文渲染进同源 iframe，绕开系统/ROM 的文本选区菜单。
+     frameDoc 是 iframe 的文档——滚动、选区、点击、划词全在那里，主文档薄壳
+     （.bzr-base-bookhost）只负责尺寸与背景。 */
+  private frameEl: HTMLIFrameElement | null = null;
+  private frameDoc: Document | null = null;
   private component: Component | null = null;
   private opts: MountOptions | null = null;
   private prefs: ReaderPrefs | null = null;
@@ -261,10 +266,10 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private renderState(kind: 'error' | 'empty', title: string, detail: string): void {
-    const root = this.rootEl;
-    if (!root) return;
-    const doc = root.ownerDocument;
-    root.replaceChildren();
+    const doc = this.frameDoc;
+    const host = doc?.body ?? null;
+    if (!doc || !host) return;
+    host.replaceChildren();
     this.bodyEl = null;
     const box = this.makeEl(doc, 'div', `bzr-base-state is-${kind}`);
     const head = this.makeEl(doc, 'div', 'bzr-base-state-title');
@@ -272,7 +277,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     const desc = this.makeEl(doc, 'div', 'bzr-base-state-desc');
     desc.textContent = detail;
     box.append(head, desc);
-    root.appendChild(box);
+    host.appendChild(box);
   }
 
   private renderResolveError(error: BaseResolveError): void {
@@ -310,42 +315,115 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.opts?.onReady?.(book, meta);
   }
 
-  private selectionEventTarget(root: HTMLElement): EventTarget {
-    return root.ownerDocument.defaultView ?? root.ownerDocument;
+  private frameView(): EventTarget | null {
+    return this.frameDoc?.defaultView ?? this.frameDoc ?? null;
   }
 
-  private attachRootListeners(root: HTMLElement): void {
-    const target = this.selectionEventTarget(root);
-    root.addEventListener('scroll', this.onRootScroll);
-    root.addEventListener('click', this.onRootClick);
-    root.addEventListener('wheel', this.onRootWheel, { passive: false });
-    root.addEventListener('touchstart', this.onRootTouchStart, { passive: true });
-    root.addEventListener('touchmove', this.onRootTouchMove, { passive: false });
-    /* 捕获阶段挂在窗口上：Obsidian 的正文/视图可能截断冒泡，选区松手仍要能收到。 */
-    target.addEventListener('mouseup', this.onRootMouseUp, true);
-    target.addEventListener('pointerup', this.onRootMouseUp, true);
-    target.addEventListener('touchend', this.onRootMouseUp, true);
-    target.addEventListener('keyup', this.onRootKeyUp, true);
-    target.addEventListener('selectionchange', this.onSelectionChange, true);
+  private attachRootListeners(): void {
+    const doc = this.frameDoc;
+    const scroller = this.scrollEl();
+    if (!doc || !scroller) return;
+    /* 滚动监听挂在滚动元素本身：文档级 scroll 只在 viewport 滚动时派发到
+       document，body 作为滚动容器时事件 target 是 body 且不冒泡。 */
+    scroller.addEventListener('scroll', this.onRootScroll);
+    doc.addEventListener('click', this.onRootClick);
+    doc.addEventListener('wheel', this.onRootWheel, { passive: false });
+    doc.addEventListener('touchstart', this.onRootTouchStart, { passive: true });
+    doc.addEventListener('touchmove', this.onRootTouchMove, { passive: false });
+    /* 捕获阶段挂在 iframe 窗口上：与主文档时代的口径一致——冒泡可能被截断，
+       选区松手仍要能收到。 */
+    const target = this.frameView();
+    if (target) {
+      target.addEventListener('mouseup', this.onRootMouseUp, true);
+      target.addEventListener('pointerup', this.onRootMouseUp, true);
+      target.addEventListener('touchend', this.onRootMouseUp, true);
+      target.addEventListener('keyup', this.onRootKeyUp, true);
+      target.addEventListener('selectionchange', this.onSelectionChange, true);
+    }
   }
 
-  private detachRootListeners(root: HTMLElement | null): void {
-    if (!root) return;
-    const target = this.selectionEventTarget(root);
-    root.removeEventListener('scroll', this.onRootScroll);
-    root.removeEventListener('click', this.onRootClick);
-    root.removeEventListener('wheel', this.onRootWheel);
-    root.removeEventListener('touchstart', this.onRootTouchStart);
-    root.removeEventListener('touchmove', this.onRootTouchMove);
-    target.removeEventListener('mouseup', this.onRootMouseUp, true);
-    target.removeEventListener('pointerup', this.onRootMouseUp, true);
-    target.removeEventListener('touchend', this.onRootMouseUp, true);
-    target.removeEventListener('keyup', this.onRootKeyUp, true);
-    target.removeEventListener('selectionchange', this.onSelectionChange, true);
+  private detachRootListeners(): void {
+    const doc = this.frameDoc;
+    const scroller = this.scrollEl();
+    if (doc && scroller) {
+      scroller.removeEventListener('scroll', this.onRootScroll);
+      doc.removeEventListener('click', this.onRootClick);
+      doc.removeEventListener('wheel', this.onRootWheel);
+      doc.removeEventListener('touchstart', this.onRootTouchStart);
+      doc.removeEventListener('touchmove', this.onRootTouchMove);
+    }
+    const target = this.frameView();
+    if (target) {
+      target.removeEventListener('mouseup', this.onRootMouseUp, true);
+      target.removeEventListener('pointerup', this.onRootMouseUp, true);
+      target.removeEventListener('touchend', this.onRootMouseUp, true);
+      target.removeEventListener('keyup', this.onRootKeyUp, true);
+      target.removeEventListener('selectionchange', this.onSelectionChange, true);
+    }
     if (this.selectionTimer !== null) {
       clearTimeout(this.selectionTimer);
       this.selectionTimer = null;
     }
+  }
+
+  /** iframe 内的滚动元素：bzr-base-book 规则挂在 body 上（html 挂 bzs-shell） */
+  private scrollEl(): HTMLElement | null {
+    return this.frameDoc?.body ?? null;
+  }
+
+  private frameOffset(): { left: number; top: number } {
+    const rect = this.frameEl?.getBoundingClientRect?.();
+    if (!rect) return { left: 0, top: 0 };
+    return { left: rect.left, top: rect.top };
+  }
+
+  /** iframe 内元素的矩形 → 主文档视口坐标（划词条/点击锚点定位用） */
+  private viewportRect(rect: { left: number; top: number; width: number; height: number }): { left: number; top: number; width: number; height: number } {
+    const off = this.frameOffset();
+    return { left: rect.left + off.left, top: rect.top + off.top, width: rect.width, height: rect.height };
+  }
+
+  /**
+   * iframe 的样式底盘：克隆主文档样式表 + 镜像主题/布局类。
+   * iframe 不继承主文档任何 CSS；.bzs-shell .bzr-base-book 那组规则靠
+   * html 挂 bzs-shell、body 挂 bzr-base-book（后代关系）在克隆样式里命中。
+   */
+  private syncFrameChrome(doc: Document): void {
+    const head = doc.head ?? doc.documentElement;
+    if (!head) return;
+    if (!head.querySelector('style[data-bzr-base-reset]')) {
+      const reset = doc.createElement('style');
+      reset.setAttribute('data-bzr-base-reset', '');
+      reset.textContent = 'html{height:100%}html,body{margin:0;padding:0}body{background:transparent}';
+      head.appendChild(reset);
+    }
+    if (!head.querySelector('[data-bzr-base-clone]')) {
+      for (const node of Array.from(document.head.querySelectorAll('link[rel="stylesheet"], style'))) {
+        try {
+          const clone = node.cloneNode(true) as HTMLElement;
+          clone.setAttribute('data-bzr-base-clone', '');
+          head.appendChild(clone);
+        } catch {
+          /* 单个样式表克隆失败不阻塞阅读 */
+        }
+      }
+    }
+    doc.documentElement.className = 'bzs-shell';
+    const theme = document.body?.className ?? '';
+    doc.body.className = `${theme} bzr-base-book`.trim();
+  }
+
+  private ensureFrame(root: HTMLElement): void {
+    if (this.frameEl?.isConnected && this.frameDoc) return;
+    const frame = root.ownerDocument.createElement('iframe');
+    frame.className = 'bzr-base-frame';
+    root.appendChild(frame);
+    /* about:blank 同源 iframe：contentDocument 同步可用，不加 sandbox
+       （sandbox 会让它变成 opaque origin，主文档就碰不到里面了） */
+    const doc = frame.contentDocument;
+    this.frameEl = frame;
+    this.frameDoc = doc;
+    if (doc) this.syncFrameChrome(doc);
   }
 
   private readonly onRootScroll = (): void => {
@@ -360,7 +438,7 @@ export class BaseBookEngineHost implements ReaderEngine {
    */
   private scrollEdgeTurn(delta: number): boolean {
     if (this.destroyed || !delta) return false;
-    const root = this.rootEl;
+    const root = this.scrollEl();
     if (!root) return false;
     const start = Number(root.scrollTop) || 0;
     const height = Number(root.clientHeight) || 0;
@@ -483,20 +561,24 @@ export class BaseBookEngineHost implements ReaderEngine {
   };
 
   private applyReadingStyle(): void {
-    const root = this.rootEl;
     const prefs = this.prefs;
-    if (!root || !prefs) return;
+    const doc = this.frameDoc;
+    if (!prefs) return;
+    if (doc) this.syncFrameChrome(doc);
+    /* 变量挂在 iframe 的 html 上（body 与内容继承）；主文档薄壳拿不到 iframe 内部 */
+    const root = doc?.documentElement ?? this.rootEl;
+    if (!root) return;
     root.style.setProperty('--bzr-base-font-size', `${prefs.fontSize}px`);
     root.style.setProperty('--bzr-base-line-height', String(prefs.lineHeight));
     const paragraphSpacing = Number(prefs.paragraphSpacing) || 0;
     root.style.setProperty('--bzr-base-paragraph-spacing', `${paragraphSpacing}em`);
-    root.classList.toggle('has-paragraph-spacing', paragraphSpacing > 0);
+    doc?.body.classList.toggle('has-paragraph-spacing', paragraphSpacing > 0);
     root.style.setProperty('--bzr-base-page-margin', `${prefs.margin}px`);
     root.style.setProperty('--bzr-base-text-align', prefs.align);
     root.style.setProperty('--bzr-base-font-family', FONT_FAMILIES[prefs.fontFamily] ?? FONT_FAMILIES.obsidian);
     root.style.setProperty('--bzr-base-bg', 'var(--bzr-surface-1, var(--background-primary))');
     root.style.setProperty('--bzr-base-fg', 'var(--bzr-text-1, var(--text-normal))');
-    root.classList.toggle('is-eink', prefs.eink === true);
+    doc?.body.classList.toggle('is-eink', prefs.eink === true);
   }
 
   async mount(container: HTMLElement, vaultPath: string, opts: MountOptions): Promise<void> {
@@ -508,10 +590,11 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.lastBasePath = vaultPath;
     this.phase = 'loading';
     container.replaceChildren();
-    const root = this.makeEl(container.ownerDocument, 'div', 'bzr-base-book');
+    const root = this.makeEl(container.ownerDocument, 'div', 'bzr-base-bookhost');
     container.appendChild(root);
     this.rootEl = root;
-    this.attachRootListeners(root);
+    this.ensureFrame(root);
+    this.attachRootListeners();
     this.applyReadingStyle();
 
     let source: string;
@@ -607,20 +690,20 @@ export class BaseBookEngineHost implements ReaderEngine {
 
   private async renderChapter(index: number, focus: FocusOptions = {}): Promise<void> {
     const chapter = this.chapters[index];
-    const root = this.rootEl;
-    if (!chapter || !root) return;
+    const doc = this.frameDoc;
+    const host = doc?.body ?? null;
+    if (!chapter || !doc || !host) return;
     this.index = index;
     this.edgeAcc = 0;
     this.edgeSide = null;
     this.edgeLockUntil = 0;
     const seq = ++this.renderSeq;
     this.clearComponent();
-    root.replaceChildren();
-    const doc = root.ownerDocument;
+    host.replaceChildren();
     const title = this.makeEl(doc, 'h1', 'bzr-base-chapter-title');
     title.textContent = chapter.title;
     const body = this.makeEl(doc, 'div', 'bzr-base-chapter-body');
-    root.append(title, body);
+    host.append(title, body);
     this.bodyEl = body;
 
     let markdown: string;
@@ -646,9 +729,18 @@ export class BaseBookEngineHost implements ReaderEngine {
     const component = new Component();
     component.load();
     this.component = component;
+    /* 离屏渲染：Obsidian 的 DOM 扩展（createDiv/addClass 等）只挂在主 window
+       的原型上，iframe 元素上没有；MarkdownRenderer 必须在主文档里跑。
+       渲染层挂在文档内（公式与宽度测量依赖布局）但移出视口，渲染完把成品
+       节点搬进 iframe（appendChild 跨文档自动 adopt，不触发脚本）。 */
+    const stage = document.createElement('div');
+    stage.className = 'bzr-base-render-stage';
+    document.body.appendChild(stage);
+    let rendered = true;
     try {
-      await MarkdownRenderer.render(this.app, stripFrontmatter(markdown), body, chapter.path, component);
+      await MarkdownRenderer.render(this.app, stripFrontmatter(markdown), stage, chapter.path, component);
     } catch (error) {
+      rendered = false;
       if (seq !== this.renderSeq || this.destroyed) return;
       this.clearComponent();
       this.phase = 'error';
@@ -657,9 +749,11 @@ export class BaseBookEngineHost implements ReaderEngine {
         t('base.error.title'),
         t('base.error.chapter', { title: chapter.title, detail: errorMessage(error) }),
       );
-      return;
+    } finally {
+      stage.remove();
     }
-    if (seq !== this.renderSeq || this.destroyed) return;
+    if (!rendered || seq !== this.renderSeq || this.destroyed) return;
+    while (stage.firstChild) body.appendChild(stage.firstChild);
     this.normalizeHighlightMarks(body);
     this.phase = 'ready';
     this.applyScrollRatio(focus.ratio ?? 0);
@@ -672,26 +766,26 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private maxScroll(): number {
-    const root = this.rootEl;
-    if (!root) return 0;
-    return Math.max(0, (root.scrollHeight || 0) - (root.clientHeight || 0));
+    const el = this.scrollEl();
+    if (!el) return 0;
+    return Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
   }
 
   private chapterRatio(): number {
-    const root = this.rootEl;
-    if (!root) return 0;
+    const el = this.scrollEl();
+    if (!el) return 0;
     const max = this.maxScroll();
     if (max <= 0) return 0;
-    return clamp01((root.scrollTop || 0) / max);
+    return clamp01((el.scrollTop || 0) / max);
   }
 
   private applyScrollRatio(ratio: number): void {
-    const root = this.rootEl;
-    if (!root) return;
+    const el = this.scrollEl();
+    if (!el) return;
     const max = this.maxScroll();
     this.suppressScroll = true;
     try {
-      root.scrollTop = Math.round(max * clamp01(ratio));
+      el.scrollTop = Math.round(max * clamp01(ratio));
     } finally {
       this.suppressScroll = false;
     }
@@ -773,28 +867,28 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private scrollViewport(direction: 1 | -1): number | null {
-    const root = this.rootEl;
-    if (!root) return null;
-    const height = root.clientHeight || 0;
+    const el = this.scrollEl();
+    if (!el) return null;
+    const height = el.clientHeight || 0;
     if (height <= 0) return null;
     const max = this.maxScroll();
     if (direction > 0) {
-      if (max <= 0 || root.scrollTop >= max - 1) return null;
-      const next = Math.min(max, root.scrollTop + Math.max(1, height));
-      root.scrollTop = next;
+      if (max <= 0 || el.scrollTop >= max - 1) return null;
+      const next = Math.min(max, el.scrollTop + Math.max(1, height));
+      el.scrollTop = next;
       this.emitRelocate();
       return next;
     }
-    if (max <= 0 || root.scrollTop <= 1) return null;
-    const next = Math.max(0, root.scrollTop - Math.max(1, height));
-    root.scrollTop = next;
+    if (max <= 0 || el.scrollTop <= 1) return null;
+    const next = Math.max(0, el.scrollTop - Math.max(1, height));
+    el.scrollTop = next;
     this.emitRelocate();
     return next;
   }
 
   async next(): Promise<boolean> {
     if (!this.chapters.length) return false;
-    const root = this.rootEl;
+    const root = this.scrollEl();
     if (root && (root.clientHeight || 0) > 0) {
       if (this.scrollViewport(1) !== null) return true;
     }
@@ -807,7 +901,7 @@ export class BaseBookEngineHost implements ReaderEngine {
 
   async prev(): Promise<boolean> {
     if (!this.chapters.length) return false;
-    const root = this.rootEl;
+    const root = this.scrollEl();
     if (root && (root.clientHeight || 0) > 0) {
       if (this.scrollViewport(-1) !== null) return true;
     }
@@ -964,7 +1058,7 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   currentText(): string {
-    return this.rootEl?.textContent?.trim() ?? '';
+    return this.frameDoc?.body?.textContent?.trim() ?? this.rootEl?.textContent?.trim() ?? '';
   }
 
   currentChapterTitle(): string {
@@ -1161,7 +1255,7 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   clearSelection(): void {
-    const sel = this.rootEl?.ownerDocument.getSelection?.();
+    const sel = this.frameDoc?.getSelection?.() ?? this.rootEl?.ownerDocument.getSelection?.();
     sel?.removeAllRanges?.();
   }
 
@@ -1229,7 +1323,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       sourceStart: hit.sourceStart,
       sourceEnd: hit.sourceEnd,
       text: hit.text,
-      anchor: rectOfEl(mark),
+      anchor: this.viewportRect(rectOfEl(mark)),
     };
     this.opts?.onNativeHighlightTap?.(info);
     return true;
@@ -1488,11 +1582,10 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private emitSelection(release: boolean): void {
-    const root = this.rootEl;
     const body = this.bodyEl;
     const chapter = this.chapters[this.index];
-    if (!root || !body || !chapter) return;
-    const doc = root.ownerDocument;
+    const doc = this.frameDoc;
+    if (!doc || !body || !chapter) return;
     const sel = doc.getSelection?.();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
       if (release) this.opts?.onSelect?.(null, { release });
@@ -1533,7 +1626,9 @@ export class BaseBookEngineHost implements ReaderEngine {
       typeof range.getBoundingClientRect === 'function'
         ? range.getBoundingClientRect()
         : { left: 0, top: 0, width: 0, height: 0 };
-    const anchor = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    /* iframe 内的矩形是 iframe 视口坐标：加上 iframe 自身偏移换算成主文档
+       视口坐标，划词条定位（reader-view 按 rootRect 扣减）才贴得住。 */
+    const anchor = this.viewportRect(rect);
     let nativeSelection: BaseSelectionBlock[] | undefined;
     try {
       nativeSelection = this.collectSelectionBlocks(range);
@@ -1680,12 +1775,14 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.destroyed = true;
     this.renderSeq += 1;
     this.clearComponent();
-    this.detachRootListeners(this.rootEl);
+    this.detachRootListeners();
     const container = this.container;
     if (container) container.replaceChildren();
     this.container = null;
     this.rootEl = null;
     this.bodyEl = null;
+    this.frameEl = null;
+    this.frameDoc = null;
     this.opts = null;
     this.prefs = null;
     this.chapters = [];

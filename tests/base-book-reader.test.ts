@@ -137,6 +137,17 @@ let renderSpy: ReturnType<typeof vi.spyOn>;
 let container: HTMLElement;
 let scrollSpy: ReturnType<typeof vi.fn>;
 
+/** PoC（iframe 隔离）后正文渲染进 iframe 文档：测试一律从这里取内容文档 */
+function frameDoc(c: HTMLElement): Document {
+  return c.querySelector('iframe')!.contentDocument!;
+}
+function frameBody(c: HTMLElement): HTMLElement {
+  return frameDoc(c).body as HTMLElement;
+}
+function frameHtml(c: HTMLElement): HTMLElement {
+  return frameDoc(c).documentElement as HTMLElement;
+}
+
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -149,6 +160,22 @@ beforeEach(() => {
     writable: true,
     value: scrollSpy,
   });
+  /* iframe 文档的元素不共享主 window 的原型：scrollIntoView 的 mock 要
+     另行挂进 frame 自己的 HTMLElement 原型，链接/书签定位的断言才收得到。 */
+  const origMount = BaseBookEngineHost.prototype.mount;
+  vi.spyOn(BaseBookEngineHost.prototype, 'mount').mockImplementation(
+    async function (this: BaseBookEngineHost, c: HTMLElement, ...rest: unknown[]) {
+      await origMount.call(this, c, ...(rest as [string, never]));
+      const win = c.querySelector('iframe')?.contentWindow;
+      if (win) {
+        Object.defineProperty(win.HTMLElement.prototype, 'scrollIntoView', {
+          configurable: true,
+          writable: true,
+          value: scrollSpy,
+        });
+      }
+    },
+  );
 });
 
 afterEach(() => {
@@ -167,7 +194,7 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     const onRelocate = vi.fn();
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root, 100, 400);
     await host.start();
 
@@ -219,7 +246,7 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
 
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts() as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root);
     await host.start(cfi, 0.1);
     expect(host.currentChapterTitle()).toBe('two');
@@ -230,7 +257,7 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     files['Books/00.md'] = 'Zero';
     const host2 = new BaseBookEngineHost(app);
     await host2.mount(container, 'Books/index.base', mountOpts() as never);
-    const root2 = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root2 = frameDoc(container).querySelector<HTMLElement>('.bzr-base-book')!;
     setViewport(root2);
     await host2.start(cfi, 0.1);
     expect(host2.toc().map((x) => x.label)).toEqual(['00', 'one', 'three', 'two']);
@@ -263,7 +290,7 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     const onRelocate2 = vi.fn();
     const host2 = new BaseBookEngineHost(app2);
     await host2.mount(container, 'Books/index.base', mountOpts({ onRelocate: onRelocate2 }) as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root);
     await host2.start();
     await host2.destroy();
@@ -305,7 +332,7 @@ describe('base 书引擎 · 书内/书外链接（05）', () => {
     await host.start();
 
     const clickHref = (href: string): void => {
-      const link = container.querySelector<HTMLElement>(`a[data-href="${href}"]`);
+      const link = frameDoc(container).querySelector<HTMLElement>(`a[data-href="${href}"]`);
       expect(link, `missing link ${href}`).toBeTruthy();
       link!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     };
@@ -359,27 +386,28 @@ describe('base 书引擎 · 排版与主题（06）', () => {
     };
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ prefs }) as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
-    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('24px');
-    expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('1.7');
-    expect(root.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0.8em');
+    const root = frameBody(container);
+    const html = frameHtml(container);
+    expect(html.style.getPropertyValue('--bzr-base-font-size')).toBe('24px');
+    expect(html.style.getPropertyValue('--bzr-base-line-height')).toBe('1.7');
+    expect(html.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0.8em');
     expect(root.classList.contains('has-paragraph-spacing')).toBe(true);
-    expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('48px');
-    expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('left');
-    expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('Songti');
+    expect(html.style.getPropertyValue('--bzr-base-page-margin')).toBe('48px');
+    expect(html.style.getPropertyValue('--bzr-base-text-align')).toBe('left');
+    expect(html.style.getPropertyValue('--bzr-base-font-family')).toContain('Songti');
 
     host.applyPrefs({ ...prefs, fontSize: 30, lineHeight: 2, paragraphSpacing: 0, margin: 12, fontFamily: 'sans', align: 'justify' });
-    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
-    expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('2');
-    expect(root.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0em');
+    expect(html.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
+    expect(html.style.getPropertyValue('--bzr-base-line-height')).toBe('2');
+    expect(html.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0em');
     expect(root.classList.contains('has-paragraph-spacing')).toBe(false);
-    expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('12px');
-    expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('justify');
-    expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('PingFang');
+    expect(html.style.getPropertyValue('--bzr-base-page-margin')).toBe('12px');
+    expect(html.style.getPropertyValue('--bzr-base-text-align')).toBe('justify');
+    expect(html.style.getPropertyValue('--bzr-base-font-family')).toContain('PingFang');
 
-    root.style.removeProperty('--bzr-base-font-size');
+    html.style.removeProperty('--bzr-base-font-size');
     host.refreshTheme();
-    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
+    expect(html.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
 
     // Obsidian 渲染的 callout 与数学内容保留
     expect(root.querySelector('.callout')).toBeTruthy();
@@ -404,7 +432,7 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
       'Books/index.base',
       mountOpts({ onSelect, onAnnotTap, onNativeHighlights, onNativeHighlightTap }) as never,
     );
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const mark = body.querySelector('mark')!;
     expect(mark.textContent).toBe('needle');
     expect(host.nativeHighlights().map((h) => h.text)).toEqual(['needle', 'second']);
@@ -428,17 +456,17 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     // 旧 BookNotes 标注条目仍然保留，但不再画到 base 正文
     const info = { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/one.md', quote: 'needle', prefix: 'alpha ', suffix: ' omega' }) };
     host.setAnnotations([{ cfiRange: info.cfiRange, color: 'rgb(255, 230, 0)', id: 'old-1' }]);
-    expect(container.querySelectorAll('mark.bzr-base-hl').length).toBe(0);
+    expect(frameDoc(container).querySelectorAll('mark.bzr-base-hl').length).toBe(0);
 
     // 划词回调带原生选区快照；旧高亮点击回调不触发
     const textNode = body.querySelector('p')!.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(textNode, 0);
     range.setEnd(textNode, 5);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     expect(onSelect).toHaveBeenCalled();
     const sel = onSelect.mock.calls.at(-1)![0];
     expect(sel.text).toBe('alpha');
@@ -457,7 +485,7 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     await host.mount(container, 'Books/index.base', mountOpts({ onNativeHighlights, onSelect }) as never);
 
     const selectText = (blockIndex: number, start: number, end: number): void => {
-      const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+      const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
       const blocks = Array.from(body.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, .callout-content'));
       const el = blocks[blockIndex]!;
       const walker = document.createTreeWalker(el, 4);
@@ -491,13 +519,13 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
         }
         acc += node.data.length;
       }
-      const r = document.createRange();
+      const r = frameDoc(container).createRange();
       r.setStart(startNode ?? nodes[0]!, startOffset);
       r.setEnd(endNode ?? nodes[0]!, endOffset);
-      const selection = document.getSelection()!;
+      const selection = frameDoc(container).getSelection()!;
       selection.removeAllRanges();
       selection.addRange(r);
-      container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     };
 
     // 选中普通文字 + 加粗中的一部分（跨行内格式）
@@ -529,17 +557,17 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     const onSelect = vi.fn();
     await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
 
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const pBlocks = Array.from(body.querySelectorAll<HTMLElement>('h2, p'));
     const p1 = pBlocks[1]!; // 第一段 ...
     const p2 = pBlocks[2]!; // 第二段文字
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(p1.lastChild!, 0);
     range.setEnd(p2.firstChild!, 3);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const selInfo = onSelect.mock.calls.at(-1)![0];
     expect(selInfo.nativeSelection.length).toBe(2);
 
@@ -552,13 +580,13 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     expect(md1).toContain('> 引用正文');
 
     // 自动高亮：选区已完整落在已有高亮内，不重复写入（不取消）
-    const body2 = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body2 = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const inside = body2.querySelector('strong mark')!.firstChild as Text;
     range.setStart(inside, 0);
     range.setEnd(inside, 2);
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const before = files['Books/one.md'];
     const addDup = await host.toggleNativeHighlight('add');
     expect(addDup.ok).toBe(false);
@@ -571,7 +599,7 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     range.setEnd(titleEl.firstChild!, 2);
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const bad = await host.toggleNativeHighlight('toggle');
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.error.code).toBe('unsupportedBlock');
@@ -586,16 +614,16 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     const app = makeApp(files);
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts() as never);
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const p = body.querySelector('blockquote p')!;
     const textNode = p.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(textNode, 0);
     range.setEnd(textNode, 4);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const res = await host.toggleNativeHighlight('toggle');
     expect(res.ok).toBe(true);
     expect(files['Books/one.md']).toBe('> [!note] 提示标题\n> ==引用正文==\n\n尾段文字');
@@ -610,26 +638,30 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     const onSelect = vi.fn();
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const textNode = body.querySelector('p')!.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(textNode, 0);
     range.setEnd(textNode, 5);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    const original = Range.prototype.comparePoint;
-    Range.prototype.comparePoint = () => {
+    /* range 属于 iframe 文档：原型在 frame 自己的 window 上，主文档的
+       Range.prototype 动不了它。 */
+    const frameRangeProto = frameDoc(container).defaultView!.Range
+      .prototype as typeof Range.prototype & { comparePoint?: unknown };
+    const original = frameRangeProto.comparePoint;
+    frameRangeProto.comparePoint = () => {
       throw new Error('comparePoint unavailable');
     };
     try {
-      document.dispatchEvent(new Event('pointerup'));
+      frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
       expect(onSelect).toHaveBeenCalled();
       const info = onSelect.mock.calls.at(-1)![0];
       expect(info.text).toBe('alpha');
       expect(info.nativeSelection).toBeUndefined();
     } finally {
-      Range.prototype.comparePoint = original;
+      frameRangeProto.comparePoint = original;
     }
   });
 
@@ -646,15 +678,15 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
 
     // 外部改写（未刷新）：写回必须 stale 且不动外部内容
     await app.vault.adapter.write('Books/one.md', 'external edit');
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const textNode = body.querySelector('p')!.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(textNode, 0);
     range.setEnd(textNode, 5);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const stale = await host.toggleNativeHighlight('toggle');
     expect(stale.ok).toBe(false);
     if (!stale.ok) expect(stale.error.code).toBe('stale');
@@ -687,7 +719,7 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     const cfi = encodeBasePosLocator({ v: 1, path: 'Books/three.md', ratio: 0.25 });
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts() as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root);
     await host.start();
     expect(await host.goToCfi(cfi)).toBe(true);
@@ -706,15 +738,15 @@ describe('base 书划词性能（防 O(n²) 回归）', () => {
     const onSelect = vi.fn();
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     expect(body.querySelectorAll('p').length).toBe(PARAS);
 
     const target = body.querySelectorAll('p')[Math.floor(PARAS / 2)]!;
     const tn = target.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(tn, 2);
     range.setEnd(tn, 12);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
 
@@ -722,7 +754,7 @@ describe('base 书划词性能（防 O(n²) 回归）', () => {
        这台机器上实测 900ms+；修好后应当只扫选中块 + 一次全量文本缓存。
        阈值放到 800ms：留足 CI 抖动余量，O(n²) 回归会直接撞线。 */
     const t0 = performance.now();
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const elapsed = performance.now() - t0;
     expect(elapsed).toBeLessThan(800);
 
@@ -753,7 +785,7 @@ describe('base 书彩色高亮（Obsidian emoji）', () => {
       'Books/index.base',
       mountOpts({ onSelect, onNativeHighlightTap }) as never,
     );
-    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const body = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body')!;
     const mark = body.querySelector('mark')!;
     expect(mark.textContent).toBe('needle');
     expect(host.nativeHighlights()[0]).toMatchObject({ text: 'needle', color: 'vermilion' });
@@ -764,20 +796,20 @@ describe('base 书彩色高亮（Obsidian emoji）', () => {
     );
 
     const textNode = mark.firstChild as Text;
-    const range = document.createRange();
+    const range = frameDoc(container).createRange();
     range.setStart(textNode, 0);
     range.setEnd(textNode, 3);
-    const selection = document.getSelection()!;
+    const selection = frameDoc(container).getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    frameBody(container).dispatchEvent(new Event('pointerup', { bubbles: true }));
     const info = onSelect.mock.calls.at(-1)![0];
     expect(info.baseHighlightState).toBe('remove');
     expect(info.baseHighlightColor).toBe('vermilion');
 
     await host.toggleNativeHighlight('add', 'green');
     expect(files['Books/one.md']).toBe('alpha ==🟢needle== omega');
-    const nextMark = container.querySelector<HTMLElement>('.bzr-base-chapter-body mark')!;
+    const nextMark = frameDoc(container).querySelector<HTMLElement>('.bzr-base-chapter-body mark')!;
     expect(nextMark.textContent).toBe('needle');
     expect(host.nativeHighlights()[0]).toMatchObject({ text: 'needle', color: 'green' });
   });
@@ -795,7 +827,7 @@ describe('base 书滚动贴边切章', () => {
     const host = new BaseBookEngineHost(app);
     const onRelocate = vi.fn();
     await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root, 100, 400);
     const now = vi.spyOn(Date, 'now').mockReturnValue(100000);
     try {
@@ -871,7 +903,7 @@ describe('base 书滚动贴边切章', () => {
     });
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts() as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root, 100, 400);
     const now = vi.spyOn(Date, 'now').mockReturnValue(200000);
     const touch = (type: string, ys: number[]): Event => {
@@ -948,10 +980,10 @@ describe('base 书引擎 · 书内全文搜索（08）', () => {
     // 点击结果跳章并定位；清除搜索恢复正文
     await host.goToCfi(onlyTwo[0]!.cfi);
     expect(host.currentChapterTitle()).toBe('two');
-    expect(container.querySelector('mark.bzr-base-search-hit')?.textContent).toBe('关键词');
+    expect(frameDoc(container).querySelector('mark.bzr-base-search-hit')?.textContent).toBe('关键词');
     host.clearSearch();
-    expect(container.querySelector('mark.bzr-base-search-hit')).toBeNull();
-    expect(container.querySelector('.bzr-base-chapter-body')?.textContent).toContain('关键词');
+    expect(frameDoc(container).querySelector('mark.bzr-base-search-hit')).toBeNull();
+    expect(frameDoc(container).querySelector('.bzr-base-chapter-body')?.textContent).toContain('关键词');
 
     // 笔记被编辑后新搜索看到更新内容
     files['Books/one.md'] = '更新后的正文';
@@ -969,10 +1001,10 @@ describe('base 书引擎 · 书内全文搜索（08）', () => {
     const hits = await host.search('alpha');
     expect(hits).toHaveLength(2);
     await host.highlightQuery('alpha', hits[0]!.cfi);
-    let mark = container.querySelector<HTMLElement>('mark.bzr-base-search-hit')!;
+    let mark = frameDoc(container).querySelector<HTMLElement>('mark.bzr-base-search-hit')!;
     expect(mark.dataset.bzrCfi).toBe(hits[0]!.cfi);
     await host.highlightQuery('alpha', hits[1]!.cfi);
-    const marks = container.querySelectorAll<HTMLElement>('mark.bzr-base-search-hit');
+    const marks = frameDoc(container).querySelectorAll<HTMLElement>('mark.bzr-base-search-hit');
     expect(marks).toHaveLength(1);
     expect(marks[0]!.dataset.bzrCfi).toBe(hits[1]!.cfi);
     mark = marks[0]!;
@@ -1000,7 +1032,7 @@ views:
     const onRelocate = vi.fn();
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
-    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    const root = frameBody(container);
     setViewport(root);
     await host.start();
     expect(host.toc().map((x) => x.label)).toEqual(['one', 'two']);
@@ -1013,7 +1045,7 @@ views:
     await host.reload();
     expect(host.toc().map((x) => x.label)).toEqual(['later', 'one', 'two']);
     expect(host.currentChapterTitle()).toBe('two');
-    expect(container.querySelector('.bzr-base-chapter-body')?.textContent).toContain('Two new content');
+    expect(frameDoc(container).querySelector('.bzr-base-chapter-body')?.textContent).toContain('Two new content');
     expect(root.scrollTop).toBe(150);
     expect(onRelocate.mock.calls.at(-1)![0].percent).toBeCloseTo((2 + 0.5) / 3);
 
@@ -1035,12 +1067,12 @@ views:
     files['Books/index.base'] = 'views: [\n';
     await host.reload();
     expect(host.toc()).toEqual([]);
-    expect(container.querySelector('.bzr-base-state.is-error')).toBeTruthy();
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-error')).toBeTruthy();
     expect(container.textContent).not.toContain('One body');
     files['Books/index.base'] = ALL_BOOKS;
     await host.reload();
     expect(host.toc().map((x) => x.label)).toEqual(['later', 'one', 'two']);
-    expect(container.querySelector('.bzr-base-state.is-error')).toBeNull();
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-error')).toBeNull();
     expect(host.currentChapterTitle()).toBe('later');
   });
 });

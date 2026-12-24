@@ -1057,6 +1057,36 @@ body.is-mobile .bzs-jump {
    正文由 Obsidian MarkdownRenderer 渲染在阅读器 DOM 里，不是 foliate
    的章节 iframe。这里只负责滚动容器、章节页眉与基本排版；颜色/字体
    继承壳层上 applyChrome 写入的阅读偏好变量。 */
+/* PoC（iframe 隔离）：主文档薄壳。正文渲染进同源 iframe（绕开系统/ROM 的
+   文本选区菜单，与 EPUB 的 foliate 分页器同一机制）；上面的 .bzr-base-book
+   规则不再命中薄壳，而是通过克隆样式表在 iframe 内命中 body（html 挂
+   bzs-shell、body 挂 bzr-base-book，构成后代关系）。 */
+.bzs-shell .bzr-base-bookhost {
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  background: var(--bzr-base-bg, var(--bzr-surface-1));
+}
+
+.bzr-base-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: transparent;
+}
+
+/* 离屏渲染层：Obsidian 的 DOM 扩展只挂在主 window 原型上，MarkdownRenderer
+   必须在主文档渲染，再把成品搬进 iframe。层要在文档内（公式/宽度测量依赖
+   布局）但不可见。 */
+.bzr-base-render-stage {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  width: 100%;
+}
+
 .bzr-base-book {
   height: 100%;
   overflow-y: auto;

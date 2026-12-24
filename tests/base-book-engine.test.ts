@@ -57,14 +57,22 @@ let renderSpy: ReturnType<typeof vi.spyOn>;
 let unloadSpy: ReturnType<typeof vi.spyOn>;
 let container: HTMLElement;
 
+/** PoC（iframe 隔离）后正文渲染进 iframe 文档：断言从这里取内容 */
+function frameDoc(c: HTMLElement): Document {
+  return c.querySelector('iframe')!.contentDocument!;
+}
+
 beforeEach(() => {
   container = document.createElement('div');
+  /* iframe 只有连进文档才有浏览上下文（contentDocument 才可用） */
+  document.body.appendChild(container);
   renderSpy = vi.spyOn(MarkdownRenderer, 'render');
   unloadSpy = vi.spyOn(Component.prototype, 'unload');
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  container.remove();
 });
 
 describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
@@ -94,9 +102,9 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
     expect(host.currentChapterIndex).toBe(0);
     expect(host.currentChapterHref()).toBe(baseHrefOf('Books/one.md'));
     expect(host.currentText()).toContain('Hello one');
-    expect(container.textContent).toContain('one');
-    expect(container.textContent).not.toContain('Secret');
-    expect(container.querySelector('.bzr-base-chapter-title')?.textContent).toBe('one');
+    expect(frameDoc(container).body.textContent).toContain('one');
+    expect(frameDoc(container).body.textContent).not.toContain('Secret');
+    expect(frameDoc(container).querySelector('.bzr-base-chapter-title')?.textContent).toBe('one');
     expect(opts.onReady).toHaveBeenCalledTimes(1);
   });
 
@@ -113,8 +121,8 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
 
     expect(host.toc()).toEqual([]);
     expect(host.currentChapterIndex).toBe(0);
-    expect(container.textContent).toContain('missingHelper("x")');
-    expect(container.querySelector('.bzr-base-state.is-error')).toBeTruthy();
+    expect(frameDoc(container).body.textContent).toContain('missingHelper("x")');
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-error')).toBeTruthy();
     expect(opts.onReady).toHaveBeenCalledTimes(1);
   });
 
@@ -128,8 +136,8 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
     await host.mount(container, 'Books/index.base', mountOpts() as never);
 
     expect(host.toc()).toEqual([]);
-    expect(container.querySelector('.bzr-base-state.is-error')).toBeTruthy();
-    expect(container.textContent).not.toContain('One');
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-error')).toBeTruthy();
+    expect(frameDoc(container).body.textContent).not.toContain('One');
   });
 
   it('第一视图零匹配：显示空状态，目录为空', async () => {
@@ -143,8 +151,8 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
     await host.start();
 
     expect(host.toc()).toEqual([]);
-    expect(container.querySelector('.bzr-base-state.is-empty')).toBeTruthy();
-    expect(container.textContent?.length).toBeGreaterThan(0);
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-empty')).toBeTruthy();
+    expect(frameDoc(container).body.textContent?.length).toBeGreaterThan(0);
   });
 
   it('读取 .base 文件失败：显示错误状态', async () => {
@@ -153,7 +161,7 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
 
     await host.mount(container, 'Books/missing.base', mountOpts() as never);
 
-    expect(container.querySelector('.bzr-base-state.is-error')).toBeTruthy();
+    expect(frameDoc(container).querySelector('.bzr-base-state.is-error')).toBeTruthy();
   });
 
   it('destroy 清理当前 Markdown 组件与容器内容', async () => {
@@ -196,9 +204,9 @@ describe('BaseBookEngineHost · ReaderEngine 接缝', () => {
 
     await host.mount(container, 'Books/index.base', mountOpts() as never);
 
-    expect(container.textContent).toContain('one');
-    expect(container.textContent).toContain('render boom');
-    expect(container.textContent).not.toContain('目录解析失败');
+    expect(frameDoc(container).body.textContent).toContain('one');
+    expect(frameDoc(container).body.textContent).toContain('render boom');
+    expect(frameDoc(container).body.textContent).not.toContain('目录解析失败');
     expect(unloadSpy).toHaveBeenCalled();
   });
 

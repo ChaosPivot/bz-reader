@@ -231,6 +231,37 @@ views:
     ]);
   });
 
+  it('正则字面量的 matches() 可用（前后空白/中文日期规范化公式）', () => {
+    const source = `
+filters:
+  and:
+    - file.ext == "md"
+formulas:
+  辑录时间规范化: if(辑录时间 && /年/.matches(辑录时间.toString()), 辑录时间.toString().replace("[[", "").replace("]]", "").replace("年", "-").replace("月", "-").replace("日", " ").trim(), "")
+  排序时间: if(辑录时间, if(formula.辑录时间规范化, if(/^\\d{4}-\\d{2}-\\d{2}$/.matches(formula.辑录时间规范化), date(formula.辑录时间规范化 + " 00:00:00"), if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$/.matches(formula.辑录时间规范化), date(formula.辑录时间规范化 + ":00"), date(formula.辑录时间规范化))), date(辑录时间)), file.ctime)
+views:
+  - type: table
+    name: 表格
+    order:
+      - formula.排序时间
+`;
+    const snapshot = vault([
+      file('同步/a.md', { 辑录时间: '[[2025年03月07日]]' }, { ctime: 1000 }),
+      file('同步/b.md', { 辑录时间: '2025年12月20日 08:30' }, { ctime: 1000 }),
+      file('同步/c.md', { 辑录时间: '普通文本' }, { ctime: 1000 }),
+      file('同步/d.md', {}, { ctime: 2000 }),
+    ]);
+    const result = resolveBaseBook({ source, basePath: '同步/index.base', vault: snapshot });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const paths = result.chapters.map((c) => c.path);
+    expect(paths).toContain('同步/a.md');
+    expect(paths).toContain('同步/b.md');
+    expect(paths).toContain('同步/c.md');
+    expect(paths).toContain('同步/d.md');
+    expect(paths.indexOf('同步/a.md')).toBeLessThan(paths.indexOf('同步/b.md'));
+  });
+
   it('date/today/number/format 与 this.file 可用', () => {
     const source = `
 filters:

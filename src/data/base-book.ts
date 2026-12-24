@@ -293,6 +293,25 @@ function containsAnyValue(receiver: unknown, needles: unknown[]): boolean {
   return needles.some((needle) => containsValue(receiver, needle));
 }
 
+function matchesPattern(receiver: unknown, pattern: unknown): boolean {
+  const safeFlags = (flags: string): string => flags.replace(/[gy]/g, '');
+  if (receiver instanceof RegExp) {
+    try {
+      return new RegExp(receiver.source, safeFlags(receiver.flags)).test(String(pattern ?? ''));
+    } catch {
+      return false;
+    }
+  }
+  if (pattern instanceof RegExp) {
+    try {
+      return new RegExp(pattern.source, safeFlags(pattern.flags)).test(String(receiver ?? ''));
+    } catch {
+      return false;
+    }
+  }
+  return String(receiver ?? '').includes(String(pattern ?? ''));
+}
+
 let prototypeHelpersInstalled = false;
 
 function installPrototypeHelpers(): void {
@@ -320,6 +339,12 @@ function installPrototypeHelpers(): void {
   } as (...args: never[]) => unknown);
   define(String.prototype, '__bzrDateFormat', function (this: string, pattern: unknown) {
     return formatDate(this, String(pattern ?? ''));
+  } as (...args: never[]) => unknown);
+  define(RegExp.prototype, '__bzrMatches', function (this: RegExp, value: unknown) {
+    return matchesPattern(this, value);
+  } as (...args: never[]) => unknown);
+  define(String.prototype, '__bzrMatches', function (this: string, pattern: unknown) {
+    return matchesPattern(this, pattern);
   } as (...args: never[]) => unknown);
 }
 
@@ -512,6 +537,7 @@ function rewriteExpression(expr: string): string {
       if (name === 'containsAny') out += '.__bzrContainsAny';
       else if (name === 'contains') out += '.__bzrContains';
       else if (name === 'format') out += '.__bzrDateFormat';
+      else if (name === 'matches') out += '.__bzrMatches';
       else out += `.${name}`;
       i = j;
       prev = 'v';
@@ -528,8 +554,194 @@ function srcAt(text: string, index: number): string {
   return index < text.length ? text[index]! : '';
 }
 
+function scanQuoted(text: string, start: number): number {
+  const quote = text[start]!;
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (text[i] === quote) return i + 1;
+    i += 1;
+  }
+  return text.length;
+}
+
+function scanRegexLiteral(text: string, start: number): number {
+  let i = start + 1;
+  let inClass = false;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === '\\') {
+      i += 2;
+      continue;
+    }
+    if (c === '[') inClass = true;
+    else if (c === ']') inClass = false;
+    else if (c === '/' && !inClass) {
+      i += 1;
+      while (i < text.length && /[a-z]/i.test(text[i]!)) i += 1;
+      return i;
+    }
+    i += 1;
+  }
+  return text.length;
+}
+
+function splitIfArgs(text: string): string[] | null {
+  const args: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let prev = '';
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = scanQuoted(text, i);
+      prev = 'v';
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+      prev = ' ';
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i + 2);
+      i = end < 0 ? text.length : end;
+      continue;
+    }
+    if (ch === '/' && isRegexStart(prev)) {
+      i = scanRegexLiteral(text, i);
+      prev = 'v';
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      args.push(text.slice(start, i));
+      start = i + 1;
+      prev = ',';
+      i += 1;
+      continue;
+    }
+    if (!/\s/.test(ch)) prev = ch;
+    i += 1;
+  }
+  args.push(text.slice(start));
+  return args;
+}
+
+/** Bases 的 if(...) 必须惰性求值：改写成三元表达式，避免未选中的分支提前抛错。 */
+function rewriteIfExpressions(expr: string): string {
+  let out = '';
+  let i = 0;
+  let prev = '';
+  const n = expr.length;
+  while (i < n) {
+    const ch = expr[i]!;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const end = scanQuoted(expr, i);
+      out += expr.slice(i, end);
+      i = end;
+      prev = 'v';
+      continue;
+    }
+    if (ch === '/' && expr[i + 1] === '*') {
+      const end = expr.indexOf('*/', i + 2);
+      const stop = end < 0 ? n : end + 2;
+      out += expr.slice(i, stop);
+      i = stop;
+      prev = ' ';
+      continue;
+    }
+    if (ch === '/' && expr[i + 1] === '/') {
+      const end = expr.indexOf('\n', i + 2);
+      const stop = end < 0 ? n : end;
+      out += expr.slice(i, stop);
+      i = stop;
+      continue;
+    }
+    if (ch === '/' && isRegexStart(prev)) {
+      const end = scanRegexLiteral(expr, i);
+      out += expr.slice(i, end);
+      i = end;
+      prev = 'v';
+      continue;
+    }
+    if (isIdentStart(ch)) {
+      const start = i;
+      i += 1;
+      while (i < n && isIdentPart(expr[i]!)) i += 1;
+      const ident = expr.slice(start, i);
+      if (ident === 'if' && prev !== '.') {
+        let j = i;
+        while (j < n && /\s/.test(expr[j]!)) j += 1;
+        if (expr[j] === '(') {
+          const open = j;
+          let depth = 1;
+          j += 1;
+          let innerPrev = '(';
+          while (j < n && depth > 0) {
+            const c = expr[j]!;
+            if (c === "'" || c === '"' || c === '`') {
+              j = scanQuoted(expr, j);
+              innerPrev = 'v';
+              continue;
+            }
+            if (c === '/' && expr[j + 1] === '*') {
+              const end = expr.indexOf('*/', j + 2);
+              j = end < 0 ? n : end + 2;
+              continue;
+            }
+            if (c === '/' && expr[j + 1] === '/') {
+              const end = expr.indexOf('\n', j + 2);
+              j = end < 0 ? n : end;
+              continue;
+            }
+            if (c === '/' && isRegexStart(innerPrev)) {
+              j = scanRegexLiteral(expr, j);
+              innerPrev = 'v';
+              continue;
+            }
+            if (c === '(') depth += 1;
+            else if (c === ')') {
+              depth -= 1;
+              if (depth === 0) break;
+            }
+            if (!/\s/.test(c)) innerPrev = c;
+            j += 1;
+          }
+          if (depth === 0) {
+            const content = expr.slice(open + 1, j);
+            const args = splitIfArgs(content);
+            if (args && (args.length === 2 || args.length === 3)) {
+              const cond = rewriteIfExpressions(args[0]!);
+              const whenTrue = rewriteIfExpressions(args[1]!);
+              const whenFalse = args[2] !== undefined ? rewriteIfExpressions(args[2]) : 'undefined';
+              out += `((${cond}) ? (${whenTrue}) : (${whenFalse}))`;
+              i = j + 1;
+              prev = 'v';
+              continue;
+            }
+          }
+        }
+      }
+      out += ident;
+      prev = 'v';
+      continue;
+    }
+    out += ch;
+    if (!/\s/.test(ch)) prev = ch;
+    i += 1;
+  }
+  return out;
+}
+
 function compileExpression(expr: string): CompiledExpr {
-  const rewritten = rewriteExpression(expr);
+  const rewritten = rewriteExpression(rewriteIfExpressions(expr));
   const cached = compiledExprCache.get(rewritten);
   if (cached) return cached;
   /* 已确认的安全取舍：.base 表达式用 new Function 在插件上下文求值（见 docs/adr/0001）。 */

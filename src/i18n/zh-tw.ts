@@ -2258,8 +2258,6 @@ export const ZH_TW: Record<MsgKey, string> = {
   'base.empty.desc': '目前 .base 的第一個檢視沒有符合筆記庫中 Markdown 筆記的項目。',
   'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
   'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
-  'base.empty.title': '[TODO] base.empty.title',
-  'base.empty.desc': '[TODO] base.empty.desc',
   'base.action.refresh': '[TODO] base.action.refresh',
   'notice.base.unsupported': '[TODO] notice.base.unsupported',
   'tool.highlight': '[TODO] tool.highlight',

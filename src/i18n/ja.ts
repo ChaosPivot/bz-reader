@@ -2261,8 +2261,6 @@ export const JA: Record<MsgKey, string> = {
   'base.empty.desc': 'この .base ファイルの最初のビューに一致する Markdown ノートがボールトにありません。',
   'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
   'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
-  'base.empty.title': '[TODO] base.empty.title',
-  'base.empty.desc': '[TODO] base.empty.desc',
   'base.action.refresh': '[TODO] base.action.refresh',
   'notice.base.unsupported': '[TODO] notice.base.unsupported',
   'tool.highlight': '[TODO] tool.highlight',

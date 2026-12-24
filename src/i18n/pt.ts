@@ -2269,8 +2269,6 @@ export const PT: Record<MsgKey, string> = {
   'base.empty.desc': 'A primeira visualização deste arquivo .base não corresponde a nenhuma nota Markdown no cofre.',
   'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
   'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
-  'base.empty.title': '[TODO] base.empty.title',
-  'base.empty.desc': '[TODO] base.empty.desc',
   'base.action.refresh': '[TODO] base.action.refresh',
   'notice.base.unsupported': '[TODO] notice.base.unsupported',
   'tool.highlight': '[TODO] tool.highlight',

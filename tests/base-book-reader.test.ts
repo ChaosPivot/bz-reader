@@ -593,6 +593,37 @@ describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-0
     expect(host.nativeHighlights().map((h) => h.text)).toEqual(['引用正文']);
   });
 
+  it('选区映射异常不阻断划词回调：菜单仍能显示并只保留基础选区信息', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'alpha beta gamma',
+    });
+    const onSelect = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const textNode = body.querySelector('p')!.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 5);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const original = Range.prototype.comparePoint;
+    Range.prototype.comparePoint = () => {
+      throw new Error('comparePoint unavailable');
+    };
+    try {
+      document.dispatchEvent(new Event('pointerup'));
+      expect(onSelect).toHaveBeenCalled();
+      const info = onSelect.mock.calls.at(-1)![0];
+      expect(info.text).toBe('alpha');
+      expect(info.nativeSelection).toBeUndefined();
+    } finally {
+      Range.prototype.comparePoint = original;
+    }
+  });
+
   it('外部改写导致 stale 原子拒绝；按位置删除原生高亮；手动刷新重读源文', async () => {
     const files: Record<string, string> = {
       'Books/index.base': ALL_BOOKS,

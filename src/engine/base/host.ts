@@ -272,25 +272,32 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.opts?.onReady?.(book, meta);
   }
 
+  private selectionEventTarget(root: HTMLElement): EventTarget {
+    return root.ownerDocument.defaultView ?? root.ownerDocument;
+  }
+
   private attachRootListeners(root: HTMLElement): void {
+    const target = this.selectionEventTarget(root);
     root.addEventListener('scroll', this.onRootScroll);
-    root.addEventListener('mouseup', this.onRootMouseUp);
-    root.addEventListener('pointerup', this.onRootMouseUp);
-    root.addEventListener('touchend', this.onRootMouseUp);
-    root.addEventListener('keyup', this.onRootKeyUp);
     root.addEventListener('click', this.onRootClick);
-    root.ownerDocument.addEventListener('selectionchange', this.onSelectionChange);
+    /* 捕获阶段挂在窗口上：Obsidian 的正文/视图可能截断冒泡，选区松手仍要能收到。 */
+    target.addEventListener('mouseup', this.onRootMouseUp, true);
+    target.addEventListener('pointerup', this.onRootMouseUp, true);
+    target.addEventListener('touchend', this.onRootMouseUp, true);
+    target.addEventListener('keyup', this.onRootKeyUp, true);
+    target.addEventListener('selectionchange', this.onSelectionChange, true);
   }
 
   private detachRootListeners(root: HTMLElement | null): void {
     if (!root) return;
+    const target = this.selectionEventTarget(root);
     root.removeEventListener('scroll', this.onRootScroll);
-    root.removeEventListener('mouseup', this.onRootMouseUp);
-    root.removeEventListener('pointerup', this.onRootMouseUp);
-    root.removeEventListener('touchend', this.onRootMouseUp);
-    root.removeEventListener('keyup', this.onRootKeyUp);
     root.removeEventListener('click', this.onRootClick);
-    root.ownerDocument.removeEventListener('selectionchange', this.onSelectionChange);
+    target.removeEventListener('mouseup', this.onRootMouseUp, true);
+    target.removeEventListener('pointerup', this.onRootMouseUp, true);
+    target.removeEventListener('touchend', this.onRootMouseUp, true);
+    target.removeEventListener('keyup', this.onRootKeyUp, true);
+    target.removeEventListener('selectionchange', this.onSelectionChange, true);
     if (this.selectionTimer !== null) {
       clearTimeout(this.selectionTimer);
       this.selectionTimer = null;
@@ -1309,23 +1316,20 @@ export class BaseBookEngineHost implements ReaderEngine {
         ? range.getBoundingClientRect()
         : { left: 0, top: 0, width: 0, height: 0 };
     const anchor = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-    const nativeSelection = this.collectSelectionBlocks(range);
-    this.pendingNativeSelection = nativeSelection;
-    let baseHighlightState: 'add' | 'remove' = 'add';
-    if (nativeSelection) {
-      const source = this.sourceByPath.get(chapter.path);
-      if (source) {
-        const preview = planBaseHighlightToggle(source, { path: chapter.path, blocks: nativeSelection });
-        if (preview.ok && preview.added === 0 && preview.removed > 0) baseHighlightState = 'remove';
-      }
+    let nativeSelection: BaseSelectionBlock[] | undefined;
+    try {
+      nativeSelection = this.collectSelectionBlocks(range);
+    } catch {
+      nativeSelection = undefined;
     }
+    this.pendingNativeSelection = nativeSelection;
     const info: SelectionInfo = {
       text: quote,
       cfiRange: encodeBaseQuoteLocator(locator),
       chapterIndex: this.index,
       anchor,
       bounds: anchor,
-      ...(nativeSelection ? { nativeSelection, baseHighlightState } : {}),
+      ...(nativeSelection ? { nativeSelection, baseHighlightState: 'add' as const } : {}),
     };
     this.opts?.onSelect?.(info, { release });
   }

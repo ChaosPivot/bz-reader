@@ -20,6 +20,17 @@ describe('排版面板', () => {
     expect(html).toContain('页边距');
   });
 
+  it('段间距滑杆：0 显示沿用原文，0–2em、步进 0.1em', () => {
+    const html = typographyFormHtml();
+    expect(html).toContain('段间距');
+    const tag = html.match(/<input[^>]*data-k="paragraphSpacing"[^>]*>/)?.[0] ?? '';
+    expect(tag).toContain('type="range"');
+    expect(tag).toContain('min="0"');
+    expect(tag).toContain('max="2"');
+    expect(tag).toContain('step="0.1"');
+    expect(html).toContain('沿用原文');
+  });
+
   it('页边距滑块带范围与步长（拖到两端不越界）', () => {
     const html = typographyFormHtml();
     const tag = html.match(/<input[^>]*data-k="margin"[^>]*>/)?.[0] ?? '';

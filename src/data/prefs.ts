@@ -83,6 +83,8 @@ export const DEFAULT_LOCAL_VOICE = '';
 export interface ReaderPrefs {
   fontSize: number;
   lineHeight: number;
+  /** 段间距（em）。0 = 沿用原文，不覆盖每本书/主题自带的段落间距 */
+  paragraphSpacing: number;
   /** 左右页边距：一行有多宽 */
   margin: number;
   fontFamily: FontFamilyName;
@@ -304,6 +306,8 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   /* 1.7 是 2026-11-11 定下的口径：26px 字配 1.7 行高，一行二十来字，
      手机上刚好一屏一段；再松就只剩半屏正文。步长 0.05，1.7 落在档位上。 */
   lineHeight: 1.7,
+  /* 0 = 沿用原文：升级后不改变每本书/主题原来的段落间距 */
+  paragraphSpacing: 0,
   /* 左右边距取下限 8：手机窄屏把宽度全让给正文，桌面也按同一份默认走。 */
   margin: 8,
   fontFamily: 'book',
@@ -356,6 +360,8 @@ export const DEFAULT_PREFS: ReaderPrefs = {
 export const FONT_SIZE_RANGE = { min: 14, max: 30, step: 1 } as const;
 /* 步长 0.05:默认 1.7 落在档位上，也留出 1.65 这类中间档；step 0.1 会抹掉它们 */
 export const LINE_HEIGHT_RANGE = { min: 1.4, max: 2.4, step: 0.05 } as const;
+/* 0 = 沿用原文；正值覆盖为指定段间距（em） */
+export const PARAGRAPH_SPACING_RANGE = { min: 0, max: 2, step: 0.1 } as const;
 export const MARGIN_RANGE = { min: 8, max: 120, step: 4 } as const;
 export const TTS_RATE_RANGE = { min: 0.6, max: 2, step: 0.1 } as const;
 export const TTS_CACHE_RANGE = { min: 0, max: 2000, step: 50 } as const;
@@ -569,6 +575,15 @@ export function normalizePrefs(raw: unknown): ReaderPrefs {
     /* 按 0.05 取整：滑块步长与默认值都是这档，按 0.1 存会丢掉 1.65 这类中间档 */
     lineHeight:
       Math.round(clamp(p.lineHeight, LINE_HEIGHT_RANGE.min, LINE_HEIGHT_RANGE.max, DEFAULT_PREFS.lineHeight) * 20) / 20,
+    paragraphSpacing:
+      Math.round(
+        clamp(
+          p.paragraphSpacing,
+          PARAGRAPH_SPACING_RANGE.min,
+          PARAGRAPH_SPACING_RANGE.max,
+          DEFAULT_PREFS.paragraphSpacing,
+        ) * 10,
+      ) / 10,
     margin: Math.round(clamp(p.margin, MARGIN_RANGE.min, MARGIN_RANGE.max, DEFAULT_PREFS.margin)),
     fontFamily: family,
     align: p.align === 'left' ? 'left' : 'justify',

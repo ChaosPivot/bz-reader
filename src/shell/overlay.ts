@@ -126,7 +126,7 @@ import { bindMaskDismiss } from '../core/mask-dismiss';
 import { escManager } from '../core/esc-manager';
 import { trapFocus } from '../core/ui/focus-trap';
 import { RT } from './runtime';
-import { FONT_FAMILIES, fontLabel } from '../data/prefs';
+import { FONT_FAMILIES, fontLabel, PARAGRAPH_SPACING_RANGE } from '../data/prefs';
 import { aiFloatIdentity, dragPosition, floatBoxStyle } from './float-drag';
 import type { DispatchOpts } from './actions';
 import { rangeFill } from './range-fill';
@@ -276,9 +276,17 @@ export function typographyFormHtml(mobile = isMobileShell()): string {
 
   const rng = (k: string, label: string, val: number, min: number, max: number, step: number, unit: string): string => {
     /* `.bzs-range`：移动端手势层，同设置页（见 shell/range-touch.ts） */
+    const shown =
+      k === 'lineHeight'
+        ? val.toFixed(1)
+        : k === 'paragraphSpacing'
+          ? val > 0
+            ? `${val.toFixed(1)}em`
+            : t('settings.paragraphSpacing.follow')
+          : val + unit;
     return `<div class="bzs-setrow"><label>${label}</label>
       <span class="bzs-range"><input type="range" data-role="pref" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${val}" style="--fill:${rangeFill(min, max, val)}"></span>
-      <span class="val">${k === 'lineHeight' ? val.toFixed(1) : val + unit}</span></div>`;
+      <span class="val">${shown}</span></div>`;
   };
 
   /* 方向卡只演示方向本身：写「横排 / 竖排」两个大字。
@@ -292,6 +300,7 @@ export function typographyFormHtml(mobile = isMobileShell()): string {
   return `<div class="bzs-setgrp flat bzs-typo">
     ${rng('fontSize', '字号', p.fontSize, 14, 30, 1, 'px')}
     ${rng('lineHeight', '行距', p.lineHeight, 1.4, 2.4, 0.1, '')}
+    ${rng('paragraphSpacing', t('settings.paragraphSpacing'), p.paragraphSpacing, PARAGRAPH_SPACING_RANGE.min, PARAGRAPH_SPACING_RANGE.max, PARAGRAPH_SPACING_RANGE.step, 'em')}
     ${rng('margin', '页边距', p.margin, 8, 120, 4, '')}
     <div class="bzs-setrow"><label>字体</label>${seg(
       'fontFamily',

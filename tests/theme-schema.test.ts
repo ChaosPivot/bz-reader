@@ -82,6 +82,17 @@ describe('buildChapterCSS', () => {
     expect(css).toMatch(/--_pad-bottom:\s*40px/);
   });
 
+  it('段间距为 0 时不注入覆盖规则（沿用原文）', () => {
+    const css = buildChapterCSS({ ...DEFAULT_PREFS, paragraphSpacing: 0 });
+    expect(css).not.toContain('margin-bottom: 0.8em');
+    expect(css).not.toMatch(/p \{[^}]*margin-bottom/);
+  });
+
+  it('段间距为正值时只覆盖正文段落 p 的上下间距，单位 em', () => {
+    const css = buildChapterCSS({ ...DEFAULT_PREFS, paragraphSpacing: 0.8 });
+    expect(css).toContain('p { margin-top: 0 !important; margin-bottom: 0.8em !important; }');
+  });
+
   it('偏好里再带 marginY 也不影响（这一档已经撤了）', () => {
     const css = buildChapterCSS({ ...DEFAULT_PREFS, marginY: 120 } as unknown as ReaderPrefs);
     expect(css).toMatch(/--_pad-top:\s*0px/);

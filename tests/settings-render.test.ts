@@ -350,6 +350,13 @@ describe('设置页渲染', () => {
     expect(out).toMatch(/data-k="fontSize"[^>]*--fill:\d/);
   });
 
+  it('排版组有段间距滑杆，0 显示沿用原文', () => {
+    const out = html();
+    expect(out).toContain('data-k="paragraphSpacing"');
+    expect(out).toContain('段间距');
+    expect(out).toContain('沿用原文');
+  });
+
   /* 插件已不再注册 Obsidian 原生设置页，这里是填激活码的唯一入口。
      一旦这组被删或改名，用户就无处可激活——所以钉死输入框与按钮。 */
   it('未激活时给出激活码输入框与激活按钮', () => {

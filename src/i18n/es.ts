@@ -2286,4 +2286,6 @@ export const ES: Record<MsgKey, string> = {
   'tool.unhighlight': '[TODO] tool.unhighlight',
   'base.highlight.copy': '[TODO] base.highlight.copy',
   'base.highlight.delete': '[TODO] base.highlight.delete',
+  'settings.paragraphSpacing': '[TODO] settings.paragraphSpacing',
+  'settings.paragraphSpacing.follow': '[TODO] settings.paragraphSpacing.follow',
 };

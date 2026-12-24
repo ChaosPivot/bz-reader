@@ -162,6 +162,14 @@ export function buildChapterCSS(prefs: ReaderPrefs): string {
     横向溢出的所有列，不是「本页两栏」；要让双栏标题横跨又不留白，得改
     分页器逐页排版，不在本次范围内。 */
 
+  /* 段间距：0 = 沿用原文（不注入规则）；正值只覆盖正文段落 p，
+     标题/列表/表格保持书内原样式。em 随字号缩放。 */
+  const paragraphGap = Number(prefs.paragraphSpacing) || 0;
+  const paragraphDecl =
+    paragraphGap > 0
+      ? `p { margin-top: 0 !important; margin-bottom: ${paragraphGap}em !important; }`
+      : '';
+
   /* 墨水屏：书页里也不许有动画与平滑滚动；选中反白，比半透明高亮清楚 */
   const einkDecl = eink
     ? `*, *::before, *::after { animation: none !important; transition: none !important; }
@@ -206,6 +214,7 @@ p, div, li, blockquote, dd, dt, td, th {
   text-align: inherit !important;
   ${familyDecl}
 }
+${paragraphDecl}
 h1, h2, h3, h4, h5, h6 {
   line-height: 1.4 !important;
   color: ${theme.textColor} !important;

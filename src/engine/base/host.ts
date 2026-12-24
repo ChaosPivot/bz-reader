@@ -472,6 +472,9 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (!root || !prefs) return;
     root.style.setProperty('--bzr-base-font-size', `${prefs.fontSize}px`);
     root.style.setProperty('--bzr-base-line-height', String(prefs.lineHeight));
+    const paragraphSpacing = Number(prefs.paragraphSpacing) || 0;
+    root.style.setProperty('--bzr-base-paragraph-spacing', `${paragraphSpacing}em`);
+    root.classList.toggle('has-paragraph-spacing', paragraphSpacing > 0);
     root.style.setProperty('--bzr-base-page-margin', `${prefs.margin}px`);
     root.style.setProperty('--bzr-base-text-align', prefs.align);
     root.style.setProperty('--bzr-base-font-family', FONT_FAMILIES[prefs.fontFamily] ?? FONT_FAMILIES.obsidian);

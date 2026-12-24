@@ -5223,6 +5223,9 @@ function setPref(k: string | undefined, v: string | undefined, opts: { silent?: 
     case 'lineHeight':
       src.setPrefs({ lineHeight: Number(v) });
       break;
+    case 'paragraphSpacing':
+      src.setPrefs({ paragraphSpacing: Number(v) });
+      break;
     case 'margin':
       src.setPrefs({ margin: Number(v) });
       break;
@@ -6347,6 +6350,8 @@ export function labelFor(k: string, v: string): string {
       return `${n}px`;
     case 'lineHeight':
       return n.toFixed(1);
+    case 'paragraphSpacing':
+      return n > 0 ? `${n.toFixed(1)}em` : t('settings.paragraphSpacing.follow');
     case 'margin':
       return `${n}px`;
     case 'ttsRate':

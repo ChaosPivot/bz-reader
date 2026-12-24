@@ -4,6 +4,7 @@ import {
   FONT_FAMILIES,
   FONT_SIZE_RANGE,
   LINE_HEIGHT_RANGE,
+  PARAGRAPH_SPACING_RANGE,
   MARGIN_RANGE,
   LEGACY_THEMES,
   fontLabel,
@@ -30,6 +31,16 @@ describe('normalizePrefs', () => {
     expect(normalizePrefs({ lineHeight: 9 }).lineHeight).toBe(LINE_HEIGHT_RANGE.max);
     expect(normalizePrefs({ margin: 1 }).margin).toBe(MARGIN_RANGE.min);
     expect(normalizePrefs({ margin: 999 }).margin).toBe(MARGIN_RANGE.max);
+  });
+
+  it('段间距：0 沿用原文，正值夹在 0–2em 并按 0.1 取整', () => {
+    expect(DEFAULT_PREFS.paragraphSpacing).toBe(0);
+    expect(normalizePrefs({}).paragraphSpacing).toBe(0);
+    expect(normalizePrefs({ fontSize: 20 }).paragraphSpacing).toBe(0);
+    expect(normalizePrefs({ paragraphSpacing: -1 }).paragraphSpacing).toBe(PARAGRAPH_SPACING_RANGE.min);
+    expect(normalizePrefs({ paragraphSpacing: 9 }).paragraphSpacing).toBe(PARAGRAPH_SPACING_RANGE.max);
+    expect(normalizePrefs({ paragraphSpacing: 0.84 }).paragraphSpacing).toBe(0.8);
+    expect(normalizePrefs({ paragraphSpacing: 0.8 }).paragraphSpacing).toBe(0.8);
   });
 
   it('枚举值非法时回落到默认值', () => {
@@ -102,6 +113,7 @@ describe('正文口径', () => {
     expect(onGrid(DEFAULT_PREFS.fontSize, FONT_SIZE_RANGE)).toBe(true);
     expect(onGrid(DEFAULT_PREFS.lineHeight, LINE_HEIGHT_RANGE)).toBe(true);
     expect(onGrid(DEFAULT_PREFS.margin, MARGIN_RANGE)).toBe(true);
+    expect(onGrid(DEFAULT_PREFS.paragraphSpacing, PARAGRAPH_SPACING_RANGE)).toBe(true);
   });
 
   it('1.7 存取一个来回不被改掉', () => {

@@ -1106,6 +1106,12 @@ body.is-mobile .bzs-jump {
 .bzr-base-chapter-body blockquote {
   text-align: var(--bzr-base-text-align, inherit);
 }
+/* 段间距：只有用户显式覆盖（>0）才盖掉主题默认的段落外边距；
+   0 = 沿用原文，不给规则，升级后外观不变。只碰正文 p，标题/列表不动。 */
+.bzr-base-book.has-paragraph-spacing .bzr-base-chapter-body p {
+  margin-top: 0 !important;
+  margin-bottom: var(--bzr-base-paragraph-spacing, 0) !important;
+}
 .bzr-base-hl {
   color: inherit;
   border-radius: 2px;

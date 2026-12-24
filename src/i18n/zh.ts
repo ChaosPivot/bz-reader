@@ -1148,6 +1148,8 @@ export const ZH = {
   'settings.font': '字体',
   'settings.fontSize': '字号',
   'settings.lineHeight': '行距',
+  'settings.paragraphSpacing': '段间距',
+  'settings.paragraphSpacing.follow': '沿用原文',
   'settings.margin': '页边距',
   'settings.align': '对齐',
   'settings.align.justify': '两端',

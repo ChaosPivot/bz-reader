@@ -352,6 +352,7 @@ describe('base 书引擎 · 排版与主题（06）', () => {
       ...DEFAULT_PREFS,
       fontSize: 24,
       lineHeight: 1.7,
+      paragraphSpacing: 0.8,
       margin: 48,
       fontFamily: 'serif' as const,
       align: 'left' as const,
@@ -361,13 +362,17 @@ describe('base 书引擎 · 排版与主题（06）', () => {
     const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
     expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('24px');
     expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('1.7');
+    expect(root.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0.8em');
+    expect(root.classList.contains('has-paragraph-spacing')).toBe(true);
     expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('48px');
     expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('left');
     expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('Songti');
 
-    host.applyPrefs({ ...prefs, fontSize: 30, lineHeight: 2, margin: 12, fontFamily: 'sans', align: 'justify' });
+    host.applyPrefs({ ...prefs, fontSize: 30, lineHeight: 2, paragraphSpacing: 0, margin: 12, fontFamily: 'sans', align: 'justify' });
     expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
     expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('2');
+    expect(root.style.getPropertyValue('--bzr-base-paragraph-spacing')).toBe('0em');
+    expect(root.classList.contains('has-paragraph-spacing')).toBe(false);
     expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('12px');
     expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('justify');
     expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('PingFang');

@@ -35,6 +35,7 @@ import { aiChatsOf, aiHistRows, restoreAiChat } from '../shell/ai-chat';
 import { focusSelector, type FocusMemo } from '../shell/focus-memo';
 import { isTocItemActive, type TocActiveRef } from '../shell/toc-active';
 import { getToc, subscribeToc, tocPaintMode } from './toc-state';
+import { getBaseHighlights } from '../shell/base-highlights';
 import { revealScrollTop } from './toc-reveal';
 import { pdfLocatorPage, pdfPageLocator } from '../engine/pdf/locator';
 import { wikilinkTo } from '../data/wikilink';
@@ -486,6 +487,7 @@ export class SideView extends ItemView {
       root,
       viewSidebar({
         book,
+        nativeHighlights: book?.fileRef?.format === 'base' ? getBaseHighlights(book.id) : undefined,
         tab: state.sideTab,
         toc: snap?.items ?? ([] as FoliateTOCItem[]),
         activeLabel: snap?.activeLabel ?? '',
@@ -517,6 +519,7 @@ export class SideView extends ItemView {
       book,
       state.sideTab,
       shellPrefs().markSort,
+      book?.fileRef?.format === 'base' ? getBaseHighlights(book.id) : undefined,
     );
     /* 侧栏里的 AI 答按 Markdown 渲染（2026-11-11）：模板只打标记，注入后统一换 */
     renderAiMarkdown(root);

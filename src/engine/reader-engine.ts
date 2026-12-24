@@ -11,6 +11,7 @@
 
 import type { App } from 'obsidian';
 import type { BookFormat } from '../data/schema';
+import type { BaseHighlightActionResult, BaseNativeHighlightItem } from '../data/base-highlight';
 import type { ReaderPrefs } from '../data/prefs';
 import type { FoliateTOCItem } from '../types/foliate';
 import type { HostAnnotation, MountOptions, SearchHit } from './host';
@@ -274,6 +275,16 @@ export interface ReaderEngine {
   clearSearch(): void;
   /** base 书手动刷新：重新解析 .base 并重渲染当前笔记 */
   reload?(): Promise<void>;
+  /** base 书当前目录内所有笔记派生的原生 == 高亮（按目录章节 + 源码顺序） */
+  nativeHighlights?(): readonly BaseNativeHighlightItem[];
+  /** base 书：切换/添加当前选区对应的原生高亮（直接改写源笔记） */
+  toggleNativeHighlight?(mode?: 'toggle' | 'add'): Promise<BaseHighlightActionResult>;
+  /** base 书：按源文件位置删除一个原生高亮 */
+  deleteNativeHighlight?(
+    path: string,
+    sourceStart: number,
+    sourceEnd: number,
+  ): Promise<BaseHighlightActionResult>;
   /**
    * 只把词标在页面上，不再扫一遍。
    *

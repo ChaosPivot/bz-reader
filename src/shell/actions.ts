@@ -3661,6 +3661,41 @@ export function dispatchAction(
       collapseSidebarAfterJump(fromSide, jumpToMark(d.id, d.book));
       break;
     }
+    case 'basehljump': {
+      const fromSide = fromSidebarHit(el);
+      const book = liveBooks().find((b) => b.id === d.book) ?? liveBooks().find((b) => b.id === getState().bookId);
+      if (!book) {
+        collapseSidebarAfterJump(fromSide, false);
+        break;
+      }
+      closeOverlay();
+      setState({ bookId: book.id });
+      getShellSource()?.openBook(book, d.cfi || undefined);
+      collapseSidebarAfterJump(fromSide, true);
+      break;
+    }
+    case 'basehlcopy': {
+      if (d.text) void copyText(d.text);
+      break;
+    }
+    case 'basehldel': {
+      const src = getShellSource();
+      if (!d.path || !src?.deleteBaseHighlight) {
+        notify(t('notice.mark.gone'), 'info');
+        break;
+      }
+      void src.deleteBaseHighlight(d.path, Number(d.start) || 0, Number(d.end) || 0);
+      break;
+    }
+    case 'basedel': {
+      const src = getShellSource();
+      if (!d.path || !src?.deleteBaseHighlight) {
+        notify(t('notice.mark.gone'), 'info');
+        break;
+      }
+      void src.deleteBaseHighlight(d.path, Number(d.start) || 0, Number(d.end) || 0);
+      break;
+    }
     case 'hlidea':
       // 浮窗要贴着原来那条划线展开，锚点沿用标注卡的位置
       overlay('idea', { markId: d.id, bookId: d.book || getState().bookId || '', anchor: getState().overlay?.anchor });
@@ -3766,6 +3801,10 @@ export function dispatchAction(
       saveIdea(d.id, d.book);
       break;
     /* ── 划词浮层 ── */
+    case 'selhl': {
+      void getShellSource()?.toggleBaseHighlight?.('toggle');
+      break;
+    }
     case 'selpen': {
       /* 选过的色就是下次的默认色（2026-11-10）：state.pen 落 localStorage，
          重开 Obsidian 还是这个色。以前只有设置页的「默认笔色」能改它，

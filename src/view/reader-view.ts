@@ -12,7 +12,7 @@
  * 这一版只有一条界面语言，不再有第二套。
  * ============================================================ */
 import { ItemView, Menu, normalizePath, setIcon, type WorkspaceLeaf } from 'obsidian';
-import { EngineHost, OpenCancelledError, type FootnoteInfo, type Rect, type RelocateInfo, type SelectionInfo } from '../engine/host';
+import { EngineHost, OpenCancelledError, type FootnoteInfo, type NativeHighlightTapInfo, type Rect, type RelocateInfo, type SelectionInfo } from '../engine/host';
 import { createEngine, type ReaderEngine } from '../engine/reader-engine';
 import { FONT_FAMILIES, normalizePrefs, pickPrefs, type ReaderPrefs } from '../data/prefs';
 import { hasBookTypography, normalizePdfView, withBookLayout } from '../data/book-layout';
@@ -184,6 +184,9 @@ import { copyRegionCard } from '../shell/region-card';
 import { collectPdfBacklinks, invalidatePdfBacklinks } from '../data/pdf-backlink';
 import { epubBacklinkHits } from '../data/epub-backlink';
 import { dispatchAction, requireCap, autoMarkCurrentSelection } from '../shell/actions';
+import { clearBaseHighlights, setBaseHighlights } from '../shell/base-highlights';
+import { esc } from '../shell/render/html';
+import type { BaseHighlightActionError } from '../data/base-highlight';
 import { shouldAutoMarkOnSelect, shouldAutoMarkRegion, type AutoMarkGate } from '../shell/auto-mark';
 import type { AiShotCapture } from '../shell/ai-context';
 
@@ -2786,6 +2789,100 @@ export class ReaderView extends ItemView {
     return resumeStartAnchor(p, blocks, chapter, ctx) ?? undefined;
   }
 
+  private handleNativeHighlights(entries: readonly import('../data/base-highlight').BaseNativeHighlightItem[]): void {
+    const id = this.book?.id;
+    if (!id) return;
+    setBaseHighlights(id, entries);
+    notifyShell();
+  }
+
+  private handleNativeHighlightTap(info: NativeHighlightTapInfo): void {
+    const root = this.rootEl;
+    if (!root) return;
+    this.hideSelbar();
+    const bar = el('div', 'bzs-selbar is-native');
+    setHtml(
+      bar,
+      `<div class="bzs-tb" role="toolbar"><button type="button" class="bzs-sbtn" data-act="basehlcopy" data-text="${esc(
+        info.text,
+      )}">${esc(t('base.highlight.copy'))}</button><button type="button" class="bzs-sbtn danger" data-act="basehldel" data-path="${esc(
+        info.path,
+      )}" data-start="${info.sourceStart}" data-end="${info.sourceEnd}">${esc(t('base.highlight.delete'))}</button></div>`,
+    );
+    bar.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    bar.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-act]');
+      if (!btn) return;
+      const act = btn.dataset.act ?? '';
+      dispatchAction(act, btn);
+      this.hideSelbar();
+    });
+    root.appendChild(bar);
+    const rootRect = root.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    const pos = anchoredPlacement(
+      {
+        left: info.anchor.left - rootRect.left,
+        top: info.anchor.top - rootRect.top,
+        width: info.anchor.width,
+        height: info.anchor.height,
+      },
+      { width: barRect.width, height: barRect.height },
+      { width: rootRect.width, height: rootRect.height },
+      isMobileEnv() ? 'below' : 'above',
+    );
+    bar.style.left = `${pos.left}px`;
+    bar.style.top = `${pos.top}px`;
+    this.selbar = bar;
+  }
+
+  private notifyBaseHighlightError(error: BaseHighlightActionError): void {
+    const map: Partial<Record<BaseHighlightActionError['code'], MsgKey>> = {
+      unsupportedBlock: 'base.highlight.error.unsupportedBlock',
+      unsupportedInline: 'base.highlight.error.unsupportedInline',
+      partialAtomic: 'base.highlight.error.partialAtomic',
+      selectionNotFound: 'base.highlight.error.selectionNotFound',
+      ambiguousSelection: 'base.highlight.error.ambiguousSelection',
+      emptySelection: 'base.highlight.error.emptySelection',
+      noChange: 'base.highlight.error.noChange',
+      stale: 'base.highlight.error.stale',
+      writeFailed: 'base.highlight.error.writeFailed',
+    };
+    const key = map[error.code] ?? 'base.highlight.error.writeFailed';
+    notify(t(key, { detail: error.detail ?? '' }), 'error');
+  }
+
+  /** base 书划词条的高亮/取消高亮（或自动划线只新增） */
+  async toggleBaseHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<boolean> {
+    if (!this.host.isBase || !this.host.toggleNativeHighlight) return false;
+    const res = await this.host.toggleNativeHighlight(mode);
+    if (!res.ok) {
+      this.notifyBaseHighlightError(res.error);
+      return false;
+    }
+    this.hideSelbar();
+    this.host.clearSelection();
+    return true;
+  }
+
+  /** base 书点击/侧栏删除指定原生高亮 */
+  async deleteBaseHighlight(path: string, sourceStart: number, sourceEnd: number): Promise<boolean> {
+    if (!this.host.isBase || !this.host.deleteNativeHighlight) return false;
+    const res = await this.host.deleteNativeHighlight(path, sourceStart, sourceEnd);
+    if (!res.ok) {
+      this.notifyBaseHighlightError(res.error);
+      return false;
+    }
+    this.hideSelbar();
+    this.host.clearSelection();
+    return true;
+  }
+
   /** 顶栏刷新：只对 base 书；重解析后更新目录并保持当前笔记位置 */
   private async reloadBaseBook(): Promise<void> {
     if (!this.host.isBase || !this.host.reload) return;
@@ -5294,11 +5391,17 @@ export class ReaderView extends ItemView {
       mobile: false,
       hasText: !!info.text.trim(),
       isRegion: !!info.region,
-      alreadyMarked: !!findHighlight(book, info.cfiRange),
+      alreadyMarked: this.host.isBase
+        ? info.baseHighlightState === 'remove'
+        : !!findHighlight(book, info.cfiRange),
       overlayOpen: !!getShellState().overlay,
     };
     const ok = gate.isRegion ? shouldAutoMarkRegion(gate) : shouldAutoMarkOnSelect(gate);
     if (!ok) return;
+    if (this.host.isBase) {
+      void this.toggleBaseHighlight('add');
+      return;
+    }
     const id = autoMarkCurrentSelection();
     if (!id) return;
     this.autoMarkedAt = Date.now();
@@ -5354,12 +5457,16 @@ export class ReaderView extends ItemView {
        没装 bz 时这两颗按钮按下去只会弹一句「还没装」——不如不出现。 */
     const kb = can('ai') && bzEntryReady(this.app);
     const reviewReady = !!findReviewApi(this.app);
+    const isBase = this.host.isBase;
     setHtml(
       bar,
       toolbarHtml({
-        marked: !!live,
+        marked: isBase ? false : !!live,
+        ...(isBase
+          ? { baseHighlight: info.baseHighlightState === 'remove' ? 'remove' : 'add' }
+          : {}),
         color: activeColor,
-        colors: HIGHLIGHT_COLORS,
+        colors: isBase ? [] : HIGHLIGHT_COLORS,
         /* 手机只留用户设的颗数；桌面窄到放不下时，把知识库两颗收进「⋯」。
            2026-11-29：读用户自己那份布局（桌面 / 手机各存各的 prefs） */
         compact: isMobileShell(),
@@ -5585,6 +5692,10 @@ export class ReaderView extends ItemView {
     this.mounting = true;
     this.book = book;
     this.lastChapterIndex = -1;
+    if (book.fileRef.format === 'base') {
+      clearBaseHighlights(book.id);
+      notifyShell();
+    }
     /* 换书时先把上一本的剪藏 handle 收掉（两个 tab 各开一本时，
        旧 handle 里的 blob 与轮询不能跟着新书活着） */
     if (this.clipHandle) {
@@ -5726,6 +5837,8 @@ export class ReaderView extends ItemView {
           if (this.host.isPdf && shellPrefs().pdfAutoLink) this.schedulePdfLinkCopy(info);
         },
         onAnnotTap: (info) => this.openHighlight(info),
+        onNativeHighlights: (entries) => this.handleNativeHighlights(entries),
+        onNativeHighlightTap: (info) => this.handleNativeHighlightTap(info),
         /* PDF 视角（旋转 / 双页）按书记住：下次打开还在刚才那个角度 */
         onPdfViewState: (state) => this.savePdfView(state),
         /* PDF 反链：页面上的虚线框由引擎画，这份清单给侧栏「引用」页签 */
@@ -7047,6 +7160,10 @@ export class ReaderView extends ItemView {
     /* 两本书各开一个 tab 时，关掉 A 不该把 B 的目录一起清空——
        目录快照是全局一份，只认自己那本。 */
     if (this.book && getToc()?.bookId === this.book.id) clearToc();
+    if (this.book?.fileRef?.format === 'base') {
+      clearBaseHighlights(this.book.id);
+      notifyShell();
+    }
     this.hideSelbar();
     const book = this.book;
     if (book) {

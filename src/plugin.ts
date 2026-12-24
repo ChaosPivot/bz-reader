@@ -925,6 +925,9 @@ export function createPlugin(cfg: PluginConfig) {
         reloadOfflineAudio: () => void this.activeReader()?.reloadOfflineAudio(),
         deleteOfflineAudio: () => void this.activeReader()?.deleteOfflineAudio(),
         recognizePage: (page, bookId) => this.activeReader()?.recognizePageAt(page, bookId),
+        toggleBaseHighlight: (mode) => this.activeReader()?.toggleBaseHighlight(mode) ?? Promise.resolve(false),
+        deleteBaseHighlight: (path, sourceStart, sourceEnd) =>
+          this.activeReader()?.deleteBaseHighlight(path, sourceStart, sourceEnd) ?? Promise.resolve(false),
         exportChapters: async (opts) => {
           const view = this.activeReader();
           /* 建画像要的是「这本书」的正文：视图里开着另一本时宁可返回空，

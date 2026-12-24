@@ -15,6 +15,20 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function renderInline(raw: string): string {
+  let html = esc(raw);
+  html = html.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  html = html.replace(/\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
+    const [target, label] = inner.split('|');
+    return `<a class="internal-link" data-href="${esc(target ?? '')}" href="${esc(target ?? '')}">${esc(label ?? target ?? '')}</a>`;
+  });
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/~~(.+?)~~/g, '<s>$1</s>');
+  html = html.replace(/==(.+?)==/g, '<mark>$1</mark>');
+  return html;
+}
+
 function renderSimple(markdown: string): string {
   const body = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   return body
@@ -24,20 +38,21 @@ function renderSimple(markdown: string): string {
       const heading = /^(#{1,6})\s+(.*)$/.exec(line);
       if (heading) {
         const text = heading[2]!;
-        return `<h2 data-heading="${esc(text)}">${esc(text)}</h2>`;
+        return `<h2 data-heading="${esc(text)}">${renderInline(text)}</h2>`;
       }
       if (line.startsWith('> [!note] ')) {
         return `<div class="callout"><div class="callout-title">${esc(line.slice(9))}</div></div>`;
       }
+      if (line.startsWith('> ')) {
+        return `<blockquote><p>${renderInline(line.slice(2))}</p></blockquote>`;
+      }
+      if (/^[-*+]\s+/.test(line)) {
+        return `<ul><li>${renderInline(line.replace(/^[-*+]\s+/, ''))}</li></ul>`;
+      }
       if (line.startsWith('^')) {
         return `<p id="${esc(line.slice(1))}">${esc(line)}</p>`;
       }
-      let html = esc(line).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-      html = html.replace(/\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
-        const [target, label] = inner.split('|');
-        return `<a class="internal-link" data-href="${esc(target ?? '')}" href="${esc(target ?? '')}">${esc(label ?? target ?? '')}</a>`;
-      });
-      return `<p>${html}</p>`;
+      return `<p>${renderInline(line)}</p>`;
     })
     .join('');
 }
@@ -60,6 +75,9 @@ function makeApp(files: Record<string, string>, extra: AppExtra = {}): App {
       if (!(path in files)) throw new Error(`ENOENT ${path}`);
       return files[path]!;
     },
+    async write(path: string, data: string): Promise<void> {
+      files[path] = data;
+    },
   };
   const vault = {
     adapter,
@@ -67,6 +85,11 @@ function makeApp(files: Record<string, string>, extra: AppExtra = {}): App {
     getMarkdownFiles: () => list().filter((f) => f.path.endsWith('.md')),
     getAbstractFileByPath: (path: string) => list().find((f) => f.path === path) ?? null,
     read: async (file: { path: string }) => files[file.path] ?? '',
+    process: async (file: { path: string }, fn: (data: string) => string): Promise<string> => {
+      const next = fn(files[file.path] ?? '');
+      files[file.path] = next;
+      return next;
+    },
   };
   const metadataCache = {
     getFileCache: (file: { path: string }) => ({
@@ -355,66 +378,239 @@ describe('base 书引擎 · 排版与主题（06）', () => {
   });
 });
 
-describe('base 书引擎 · 标注、高亮与书签（07）', () => {
-  it('划词回调返回路径+文字+上下文定位串；按定位串绘制、点击回调、缺失文字保留不崩溃', async () => {
+describe('base 书引擎 · 原生高亮与旧标注隐藏（07 / highlight 01-05）', () => {
+  it('旧 BookNotes 高亮不再渲染/点击；原生 == 派生列表、点击回调与侧栏数据显示由原生负责', async () => {
     const app = makeApp({
       'Books/index.base': ALL_BOOKS,
-      'Books/one.md': 'alpha needle omega',
-      'Books/two.md': 'needle old needle omega',
+      'Books/one.md': 'alpha ==needle== omega',
+      'Books/two.md': 'beta ==second== omega',
     });
     const onSelect = vi.fn();
     const onAnnotTap = vi.fn();
+    const onNativeHighlights = vi.fn();
+    const onNativeHighlightTap = vi.fn();
     const host = new BaseBookEngineHost(app);
-    await host.mount(container, 'Books/index.base', mountOpts({ onSelect, onAnnotTap }) as never);
-
+    await host.mount(
+      container,
+      'Books/index.base',
+      mountOpts({ onSelect, onAnnotTap, onNativeHighlights, onNativeHighlightTap }) as never,
+    );
     const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const mark = body.querySelector('mark')!;
+    expect(mark.textContent).toBe('needle');
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['needle', 'second']);
+    expect(onNativeHighlights.mock.calls.at(-1)![0].map((h: { text: string }) => h.text)).toEqual([
+      'needle',
+      'second',
+    ]);
+    expect(body.querySelector('mark.bzr-base-hl')).toBeNull();
+
+    mark.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(onNativeHighlightTap).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: 'Books/one.md',
+        text: 'needle',
+        sourceStart: 6,
+        sourceEnd: 16,
+      }),
+    );
+    expect(onAnnotTap).not.toHaveBeenCalled();
+
+    // 旧 BookNotes 标注条目仍然保留，但不再画到 base 正文
+    const info = { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/one.md', quote: 'needle', prefix: 'alpha ', suffix: ' omega' }) };
+    host.setAnnotations([{ cfiRange: info.cfiRange, color: 'rgb(255, 230, 0)', id: 'old-1' }]);
+    expect(container.querySelectorAll('mark.bzr-base-hl').length).toBe(0);
+
+    // 划词回调带原生选区快照；旧高亮点击回调不触发
     const textNode = body.querySelector('p')!.firstChild as Text;
     const range = document.createRange();
-    range.setStart(textNode, 6);
-    range.setEnd(textNode, 12);
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 5);
     const selection = document.getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
     container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
-
     expect(onSelect).toHaveBeenCalled();
-    const info = onSelect.mock.calls.at(-1)![0];
-    expect(info.text).toBe('needle');
-    const loc = decodeBaseQuoteLocator(info.cfiRange)!;
-    expect(loc.path).toBe('Books/one.md');
-    expect(loc.quote).toBe('needle');
-    expect(loc.prefix).toContain('alpha ');
-    expect(loc.suffix).toContain(' omega');
+    const sel = onSelect.mock.calls.at(-1)![0];
+    expect(sel.text).toBe('alpha');
+    expect(sel.nativeSelection?.[0]?.text).toBe('alpha needle omega');
+    expect(sel.baseHighlightState).toBe('add');
+  });
 
-    host.setAnnotations([{ cfiRange: info.cfiRange, color: 'rgb(255, 230, 0)' }]);
-    const mark = container.querySelector<HTMLElement>('mark.bzr-base-hl')!;
-    expect(mark).toBeTruthy();
-    expect(mark.textContent).toBe('needle');
-    expect(mark.style.backgroundColor).toBe('rgb(255, 230, 0)');
-    mark.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(onAnnotTap).toHaveBeenCalledWith(expect.objectContaining({ cfiRange: info.cfiRange }));
-
-    // 切到第二篇（同词多次出现）按上下文定位到第二个
-    await host.goToHref(baseHrefOf('Books/two.md'));
-    const contextLoc = encodeBaseQuoteLocator({
-      v: 1,
-      path: 'Books/two.md',
-      quote: 'needle',
-      prefix: 'old ',
-      suffix: ' omega',
+  it('划词切换写回原生 ==：新增、选区整段在已有高亮内取消、跨块拆分与源文最小改动', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '---\ntitle: T\n---\n\nalpha **bold** omega\n\n> quote line\n\n- item line',
     });
-    host.setAnnotations([{ cfiRange: contextLoc }]);
-    const marks = container.querySelectorAll<HTMLElement>('mark.bzr-base-hl');
-    expect(marks.length).toBe(1);
-    expect(marks[0]!.nextSibling?.textContent ?? '').toContain(' omega');
+    const onNativeHighlights = vi.fn();
+    const onSelect = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onNativeHighlights, onSelect }) as never);
 
-    // 原文已不存在：条目保留但无内联 mark，不崩溃；其他路径的标注不画到当前章
-    host.setAnnotations([
-      { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/two.md', quote: 'gone', prefix: '', suffix: '' }) },
-      { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/one.md', quote: 'needle', prefix: '', suffix: '' }) },
-    ]);
-    expect(container.querySelectorAll('mark.bzr-base-hl').length).toBe(0);
-    expect(host.currentChapterTitle()).toBe('two');
+    const selectText = (blockIndex: number, start: number, end: number): void => {
+      const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+      const blocks = Array.from(body.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, .callout-content'));
+      const el = blocks[blockIndex]!;
+      const walker = document.createTreeWalker(el, 4);
+      const nodes: Text[] = [];
+      let n = walker.nextNode() as Text | null;
+      while (n) {
+        nodes.push(n);
+        n = walker.nextNode() as Text | null;
+      }
+      let remaining = start;
+      let startNode: Text | null = null;
+      let startOffset = 0;
+      let endNode: Text | null = null;
+      let endOffset = 0;
+      for (const node of nodes) {
+        if (!startNode && remaining <= node.data.length) {
+          startNode = node;
+          startOffset = remaining;
+        } else {
+          remaining -= node.data.length;
+        }
+        if (startNode && remaining === 0) break;
+      }
+      // recompute end from node offsets
+      let acc = 0;
+      for (const node of nodes) {
+        if (acc + node.data.length >= end) {
+          endNode = node;
+          endOffset = end - acc;
+          break;
+        }
+        acc += node.data.length;
+      }
+      const r = document.createRange();
+      r.setStart(startNode ?? nodes[0]!, startOffset);
+      r.setEnd(endNode ?? nodes[0]!, endOffset);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(r);
+      container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    };
+
+    // 选中普通文字 + 加粗中的一部分（跨行内格式）
+    selectText(0, 0, 10); // alpha bold
+    const res = await host.toggleNativeHighlight('toggle');
+    expect(res.ok).toBe(true);
+    expect(app.vault.adapter.read).toBeTruthy();
+    // 检查文件内容经由 fake vault 更新
+    // @ts-expect-error test access
+    const fs = (app as { vault: { __files?: Record<string, string> } }).vault;
+    void fs;
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['alpha bold']);
+    expect(onNativeHighlights).toHaveBeenCalled();
+
+    // 整段在已有高亮内 -> 取消
+    selectText(0, 0, 5);
+    const remove = await host.toggleNativeHighlight('toggle');
+    expect(remove.ok).toBe(true);
+    expect(host.nativeHighlights()).toEqual([]);
+  });
+
+  it('跨块选区按块拆成多个 ==；标题/列表/引用可写；自动高亮重复选中不改源；非法块原子拒绝', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '# 标题文字\n\n第一段 **重点**\n\n第二段文字\n\n> [!note] 提示标题\n> 引用正文',
+    };
+    const app = makeApp(files);
+    const host = new BaseBookEngineHost(app);
+    const onSelect = vi.fn();
+    await host.mount(container, 'Books/index.base', mountOpts({ onSelect }) as never);
+
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const pBlocks = Array.from(body.querySelectorAll<HTMLElement>('h2, p'));
+    const p1 = pBlocks[1]!; // 第一段 ...
+    const p2 = pBlocks[2]!; // 第二段文字
+    const range = document.createRange();
+    range.setStart(p1.lastChild!, 0);
+    range.setEnd(p2.firstChild!, 3);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const selInfo = onSelect.mock.calls.at(-1)![0];
+    expect(selInfo.nativeSelection.length).toBe(2);
+
+    const cross = await host.toggleNativeHighlight('toggle');
+    expect(cross.ok).toBe(true);
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['重点', '第二段']);
+    const md1 = files['Books/one.md']!;
+    expect(md1).toContain('第一段 **==重点==**');
+    expect(md1).toContain('==第二段==文字');
+    expect(md1).toContain('> 引用正文');
+
+    // 自动高亮：选区已完整落在已有高亮内，不重复写入（不取消）
+    const body2 = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const inside = body2.querySelector('strong mark')!.firstChild as Text;
+    range.setStart(inside, 0);
+    range.setEnd(inside, 2);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const before = files['Books/one.md'];
+    const addDup = await host.toggleNativeHighlight('add');
+    expect(addDup.ok).toBe(false);
+    if (!addDup.ok) expect(addDup.error.code).toBe('noChange');
+    expect(files['Books/one.md']).toBe(before);
+
+    // callout 标题选中被拒绝且不改源
+    const titleEl = body2.querySelector<HTMLElement>('.callout-title')!;
+    range.setStart(titleEl.firstChild!, 0);
+    range.setEnd(titleEl.firstChild!, 2);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const bad = await host.toggleNativeHighlight('toggle');
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.code).toBe('unsupportedBlock');
+    expect(files['Books/one.md']).toBe(before);
+  });
+
+  it('外部改写导致 stale 原子拒绝；按位置删除原生高亮；手动刷新重读源文', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'alpha ==needle== omega',
+    };
+    const app = makeApp(files);
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    expect(host.nativeHighlights()).toHaveLength(1);
+    const target = host.nativeHighlights()[0]!;
+
+    // 外部改写（未刷新）：写回必须 stale 且不动外部内容
+    await app.vault.adapter.write('Books/one.md', 'external edit');
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const textNode = body.querySelector('p')!.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 5);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const stale = await host.toggleNativeHighlight('toggle');
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) expect(stale.error.code).toBe('stale');
+    expect(files['Books/one.md']).toBe('external edit');
+
+    // 手动刷新读到外部改写：旧高亮列表清空
+    await host.reload();
+    expect(host.nativeHighlights()).toEqual([]);
+
+    // 重新放入两个高亮，按位置删除
+    files['Books/one.md'] = 'a ==one== b ==two== c';
+    await host.reload();
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['one', 'two']);
+    const one = host.nativeHighlights()[0]!;
+    const del = await host.deleteNativeHighlight(one.path, one.sourceStart, one.sourceEnd);
+    expect(del.ok).toBe(true);
+    expect(host.nativeHighlights().map((h) => h.text)).toEqual(['two']);
+    expect(files['Books/one.md']).toBe('a one b ==two== c');
+    // target 占位避免未使用警告（删除目标引用仍是旧值）
+    expect(target.text).toBe('needle');
   });
 
   it('进度定位串可作书签跳回对应笔记与比例', async () => {

@@ -25,12 +25,24 @@ import {
   makeQuoteLocator,
   type BaseQuoteLocator,
 } from '../../data/base-locator';
+import {
+  parseNativeHighlights,
+  planBaseHighlightDelete,
+  planBaseHighlightToggle,
+  type BaseHighlightActionError,
+  type BaseHighlightActionResult,
+  type BaseHighlightError,
+  type BaseNativeHighlightItem,
+  type BaseSelectionBlock,
+  type NativeHighlight,
+} from '../../data/base-highlight';
 import type { EngineMeta } from '../../data/book-meta';
 import { titleFromPath } from '../../data/book-repo';
 import type { ReaderPrefs } from '../../data/prefs';
 import type {
   HostAnnotation,
   MountOptions,
+  NativeHighlightTapInfo,
   RelocateInfo,
   SearchHit,
   SelectionInfo,
@@ -46,8 +58,10 @@ type MaybeVaultFile = {
 
 type MaybeApp = {
   vault?: {
-    adapter?: { read(path: string): Promise<string> };
+    adapter?: { read(path: string): Promise<string>; write?: (path: string, data: string) => Promise<void> };
     getFiles?: () => MaybeVaultFile[];
+    getAbstractFileByPath?: (path: string) => unknown;
+    process?: (file: unknown, fn: (data: string) => string) => Promise<string>;
   };
   metadataCache?: {
     getFileCache?: (file: unknown) => {
@@ -70,6 +84,20 @@ type FocusOptions = {
   subpath?: string;
   emit?: boolean;
 };
+
+class PlanFailureError extends Error {
+  readonly error: BaseHighlightError;
+  constructor(error: BaseHighlightError) {
+    super(error.code);
+    this.error = error;
+  }
+}
+
+class StaleSourceError extends Error {
+  constructor() {
+    super('stale');
+  }
+}
 
 const FONT_FAMILIES: Record<ReaderPrefs['fontFamily'], string> = {
   obsidian: 'var(--font-text, var(--font-interface, sans-serif))',
@@ -131,6 +159,9 @@ export class BaseBookEngineHost implements ReaderEngine {
   private suppressScroll = false;
   private annotations: HostAnnotation[] = [];
   private selectionTimer: ReturnType<typeof setTimeout> | null = null;
+  private sourceByPath = new Map<string, string>();
+  private nativeByPath = new Map<string, NativeHighlight[]>();
+  private pendingNativeSelection: BaseSelectionBlock[] | undefined;
 
   constructor(app: App) {
     this.app = app;
@@ -295,6 +326,18 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (!root || !body) return;
     const target = event.target as HTMLElement | null;
     if (!target || typeof target.closest !== 'function') return;
+    const anyMark = target.closest<HTMLElement>('mark');
+    if (anyMark && body.contains(anyMark)) {
+      if (anyMark.classList.contains('bzr-base-search-hit')) {
+        event.preventDefault();
+        return;
+      }
+      if (!anyMark.classList.contains('bzr-base-hl')) {
+        event.preventDefault();
+        this.tapNativeHighlight(anyMark);
+        return;
+      }
+    }
     const hl = target.closest<HTMLElement>('mark.bzr-base-hl');
     if (hl && body.contains(hl)) {
       event.preventDefault();
@@ -366,6 +409,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       this.index = 0;
       this.phase = 'error';
       this.renderResolveError(result.error);
+      this.notifyNativeHighlights();
       this.notifyReady(vaultPath);
       return;
     }
@@ -376,30 +420,61 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (!this.chapters.length) {
       this.phase = 'empty';
       this.renderEmpty();
+      this.notifyNativeHighlights();
       this.notifyReady(vaultPath);
       return;
     }
 
-    await this.refreshWordCount();
+    await this.refreshNoteData();
     if (this.destroyed) return;
     await this.renderChapter(0, { emit: false });
     if (this.destroyed) return;
     this.notifyReady(vaultPath);
   }
 
-  /** 用来给画像/统计估算的真实笔记字符数，而不是 .base 文件自身字节数。 */
-  private async refreshWordCount(): Promise<void> {
+  /** 读取目录内笔记的源文、字数与原生高亮；不重新解析 .base。 */
+  private async refreshNoteData(): Promise<void> {
     let total = 0;
+    this.sourceByPath.clear();
+    this.nativeByPath.clear();
     for (const chapter of this.chapters) {
       if (this.destroyed) return;
       try {
         const md = await this.app.vault.adapter.read(chapter.path);
+        this.sourceByPath.set(chapter.path, md);
+        this.nativeByPath.set(chapter.path, parseNativeHighlights(md, chapter.path));
         total += stripFrontmatter(md).replace(/\s+/g, '').length;
       } catch {
-        /* missing note handled when rendering; skip in count */
+        /* missing note handled when rendering; skip in count/highlights */
       }
     }
     this.wordCount = total;
+    this.notifyNativeHighlights();
+  }
+
+  private updateNoteCache(path: string, markdown: string): void {
+    this.sourceByPath.set(path, markdown);
+    this.nativeByPath.set(path, parseNativeHighlights(markdown, path));
+    let total = 0;
+    for (const md of this.sourceByPath.values()) {
+      total += stripFrontmatter(md).replace(/\s+/g, '').length;
+    }
+    this.wordCount = total;
+  }
+
+  nativeHighlights(): readonly BaseNativeHighlightItem[] {
+    const out: BaseNativeHighlightItem[] = [];
+    this.chapters.forEach((chapter, chapterIndex) => {
+      const list = this.nativeByPath.get(chapter.path) ?? [];
+      for (const h of list) {
+        out.push({ ...h, chapterIndex, chapterTitle: chapter.title });
+      }
+    });
+    return out;
+  }
+
+  private notifyNativeHighlights(): void {
+    this.opts?.onNativeHighlights?.(this.nativeHighlights());
   }
 
   private async renderChapter(index: number, focus: FocusOptions = {}): Promise<void> {
@@ -419,7 +494,11 @@ export class BaseBookEngineHost implements ReaderEngine {
 
     let markdown: string;
     try {
-      markdown = await this.app.vault.adapter.read(chapter.path);
+      markdown = this.sourceByPath.get(chapter.path) ?? (await this.app.vault.adapter.read(chapter.path));
+      if (!this.sourceByPath.has(chapter.path)) {
+        this.sourceByPath.set(chapter.path, markdown);
+        this.nativeByPath.set(chapter.path, parseNativeHighlights(markdown, chapter.path));
+      }
     } catch (error) {
       if (seq !== this.renderSeq || this.destroyed) return;
       this.clearComponent();
@@ -451,7 +530,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     }
     if (seq !== this.renderSeq || this.destroyed) return;
     this.phase = 'ready';
-    this.drawAnnotations();
     this.applyScrollRatio(focus.ratio ?? 0);
     if (focus.focusQuote) {
       this.markQuote(focus.focusQuote, 'bzr-base-search-hit');
@@ -705,6 +783,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       this.index = 0;
       this.phase = 'error';
       this.renderState('error', t('base.error.title'), t('base.error.generic', { detail: errorMessage(error) }));
+      this.notifyNativeHighlights();
       return;
     }
     const result = resolveBaseBook({
@@ -719,6 +798,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       this.index = 0;
       this.phase = 'error';
       this.renderResolveError(result.error);
+      this.notifyNativeHighlights();
       return;
     }
     this.chapters = result.chapters;
@@ -728,8 +808,11 @@ export class BaseBookEngineHost implements ReaderEngine {
       this.index = 0;
       this.phase = 'empty';
       this.renderEmpty();
+      this.notifyNativeHighlights();
       return;
     }
+    await this.refreshNoteData();
+    if (this.destroyed) return;
     const idx = savedPath ? this.chapters.findIndex((chapter) => chapter.path === savedPath) : -1;
     await this.renderChapter(idx >= 0 ? idx : 0, { ratio: idx >= 0 ? savedRatio : 0 });
   }
@@ -941,47 +1024,205 @@ export class BaseBookEngineHost implements ReaderEngine {
     return true;
   }
 
-  private drawAnnotations(): void {
+  setAnnotations(list: HostAnnotation[]): void {
+    /* base 书高亮以源笔记原生 == 为唯一真相；旧 BookNotes 高亮不再叠加渲染 */
+    this.annotations = Array.isArray(list) ? list.slice() : [];
+  }
+
+  findHighlightAt(_cfiRange: string): HTMLElement | null {
+    return null;
+  }
+
+  private tapNativeHighlight(mark: HTMLElement): void {
     const body = this.bodyEl;
     const chapter = this.chapters[this.index];
     if (!body || !chapter) return;
-    for (const mark of Array.from(body.querySelectorAll<HTMLElement>('mark.bzr-base-hl'))) {
-      unwrap(mark);
-    }
-    body.normalize();
-    for (const annotation of this.annotations) {
-      const locator = decodeBaseQuoteLocator(annotation.cfiRange);
-      if (!locator || locator.path !== chapter.path) continue;
-      const found = locateQuote(body.textContent ?? '', locator);
-      if (!found) continue;
-      this.wrapTextRange(
-        found.start,
-        found.end,
-        'bzr-base-hl',
-        annotation.cfiRange,
-        annotation.color,
-      );
-    }
-  }
-
-  setAnnotations(list: HostAnnotation[]): void {
-    this.annotations = Array.isArray(list) ? list.slice() : [];
-    this.drawAnnotations();
-  }
-
-  findHighlightAt(cfiRange: string): HTMLElement | null {
-    const body = this.bodyEl;
-    if (!body) return null;
-    return (
-      Array.from(body.querySelectorAll<HTMLElement>('mark.bzr-base-hl')).find(
-        (el) => el.dataset.bzrCfi === cfiRange,
-      ) ?? null
+    const entries = this.nativeByPath.get(chapter.path) ?? [];
+    const marks = Array.from(body.querySelectorAll<HTMLElement>('mark')).filter(
+      (m) => !m.classList.contains('bzr-base-search-hit') && !m.classList.contains('bzr-base-hl'),
     );
+    const domIndex = marks.indexOf(mark);
+    const markText = mark.textContent ?? '';
+    let hit = domIndex >= 0 ? entries[domIndex] : undefined;
+    if (!hit || hit.text !== markText) hit = entries.find((h) => h.text === markText);
+    if (!hit) return;
+    const info: NativeHighlightTapInfo = {
+      path: chapter.path,
+      sourceStart: hit.sourceStart,
+      sourceEnd: hit.sourceEnd,
+      text: hit.text,
+      anchor: rectOfEl(mark),
+    };
+    this.opts?.onNativeHighlightTap?.(info);
+  }
+
+  private async processSource(path: string, fn: (data: string) => string): Promise<string> {
+    const app = this.app as unknown as MaybeApp;
+    if (typeof app.vault?.process === 'function') {
+      const file = app.vault.getAbstractFileByPath?.(path) ?? { path };
+      return app.vault.process(file, fn);
+    }
+    if (typeof app.vault?.adapter?.write !== 'function') {
+      throw new Error('vault write is unavailable');
+    }
+    const before = await this.app.vault.adapter.read(path);
+    const after = fn(before);
+    await app.vault.adapter.write(path, after);
+    return after;
+  }
+
+  private async afterSourceEdit(path: string): Promise<void> {
+    const ratio = this.chapterRatio();
+    const current = this.chapters[this.index];
+    this.clearSelection();
+    this.pendingNativeSelection = undefined;
+    if (current?.path === path && this.bodyEl) {
+      await this.renderChapter(this.index, { ratio });
+    }
+    this.notifyNativeHighlights();
+  }
+
+  async toggleNativeHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<BaseHighlightActionResult> {
+    const chapter = this.chapters[this.index];
+    if (!chapter) return { ok: false, error: { code: 'selectionNotFound' } };
+    const blocks = this.pendingNativeSelection;
+    if (!blocks || !blocks.length) return { ok: false, error: { code: 'emptySelection' } };
+    const path = chapter.path;
+    const previous = this.sourceByPath.get(path);
+    if (previous === undefined) return { ok: false, error: { code: 'stale' } };
+    try {
+      const next = await this.processSource(path, (data) => {
+        if (data !== previous) throw new StaleSourceError();
+        const plan = planBaseHighlightToggle(data, { path, blocks }, mode);
+        if (!plan.ok) throw new PlanFailureError(plan.error);
+        return plan.markdown;
+      });
+      this.updateNoteCache(path, next);
+      await this.afterSourceEdit(path);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof PlanFailureError) return { ok: false, error: error.error };
+      if (error instanceof StaleSourceError) return { ok: false, error: { code: 'stale' } };
+      return { ok: false, error: { code: 'writeFailed', detail: errorMessage(error) } };
+    }
+  }
+
+  async deleteNativeHighlight(
+    path: string,
+    sourceStart: number,
+    sourceEnd: number,
+  ): Promise<BaseHighlightActionResult> {
+    const previous = this.sourceByPath.get(path) ?? '';
+    try {
+      const next = await this.processSource(path, (data) => {
+        if (data !== previous) throw new StaleSourceError();
+        const plan = planBaseHighlightDelete(data, path, { sourceStart, sourceEnd });
+        if (!plan.ok) throw new PlanFailureError(plan.error);
+        return plan.markdown;
+      });
+      this.updateNoteCache(path, next);
+      await this.afterSourceEdit(path);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof PlanFailureError) return { ok: false, error: error.error };
+      if (error instanceof StaleSourceError) return { ok: false, error: { code: 'stale' } };
+      return { ok: false, error: { code: 'writeFailed', detail: errorMessage(error) } };
+    }
   }
 
   clearSelection(): void {
     const sel = this.rootEl?.ownerDocument.getSelection?.();
     sel?.removeAllRanges?.();
+  }
+
+  private collectSelectionBlocks(range: Range): BaseSelectionBlock[] | undefined {
+    const body = this.bodyEl;
+    if (!body) return undefined;
+    const doc = body.ownerDocument;
+    const findBlock = (node: Node): { el: HTMLElement; unsupported?: BaseSelectionBlock['unsupported'] } | null => {
+      let cur: Node | null = node.parentNode;
+      while (cur && cur !== body) {
+        if (cur.nodeType === 1) {
+          const el = cur as HTMLElement;
+          const tag = el.tagName;
+          if (
+            el.closest('mjx-container, .math, .internal-embed, .callout-title') &&
+            (el.matches('mjx-container, .math, .internal-embed, .callout-title') ||
+              el.closest('.callout-title') === el)
+          ) {
+            const inside = el.closest('.callout-title');
+            return {
+              el: (inside ?? el) as HTMLElement,
+              unsupported: inside ? 'unsupportedBlock' : 'unsupportedInline',
+            };
+          }
+          if (tag === 'PRE' || tag === 'TABLE' || tag === 'TD' || tag === 'TH') {
+            return { el, unsupported: 'unsupportedBlock' };
+          }
+          if (el.classList.contains('callout-title')) {
+            return { el, unsupported: 'unsupportedBlock' };
+          }
+          if (tag === 'P' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6' || tag === 'LI' || tag === 'BLOCKQUOTE' || el.classList.contains('callout-content')) {
+            return { el };
+          }
+        }
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+    const groups = new Map<HTMLElement, { unsupported?: BaseSelectionBlock['unsupported']; start: number; end: number }>();
+    const walker = doc.createTreeWalker(body, 4);
+    let node = walker.nextNode() as Text | null;
+    while (node) {
+      if (range.intersectsNode?.(node)) {
+        const a = range.comparePoint(node, 0);
+        const b = range.comparePoint(node, node.data.length);
+        if (!(a > 0 || b < 0)) {
+          const found = findBlock(node);
+          if (found) {
+            const blockEl = found.el;
+            const tw = doc.createTreeWalker(blockEl, 4);
+            let tn = tw.nextNode() as Text | null;
+            let total = 0;
+            const starts = new Map<Text, number>();
+            while (tn) {
+              starts.set(tn, total);
+              total += tn.data.length;
+              tn = tw.nextNode() as Text | null;
+            }
+            const from = node === range.startContainer && a < 0 ? range.startOffset : 0;
+            const to = node === range.endContainer && b > 0 ? range.endOffset : node.data.length;
+            const nodeStart = starts.get(node) ?? 0;
+            const s = nodeStart + Math.max(0, from);
+            const e = nodeStart + Math.min(node.data.length, to);
+            if (e > s) {
+              const entry = groups.get(blockEl) ?? { start: s, end: e };
+              entry.start = Math.min(entry.start, s);
+              entry.end = Math.max(entry.end, e);
+              if (found.unsupported) entry.unsupported = found.unsupported;
+              groups.set(blockEl, entry);
+            }
+          }
+        }
+      }
+      node = walker.nextNode() as Text | null;
+    }
+    if (!groups.size) return undefined;
+    const blockEls = Array.from(body.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, td, th, .callout-title, .callout-content'));
+    const out: BaseSelectionBlock[] = [];
+    for (const [el, info] of groups) {
+      const text = el.textContent ?? '';
+      const same = blockEls.filter((candidate) => (candidate.textContent ?? '') === text);
+      const occurrence = Math.max(0, same.indexOf(el));
+      out.push({
+        text,
+        start: info.start,
+        end: info.end,
+        occurrence,
+        ...(info.unsupported ? { unsupported: info.unsupported } : {}),
+      });
+    }
+    return out;
   }
 
   private emitSelection(release: boolean): void {
@@ -1031,12 +1272,23 @@ export class BaseBookEngineHost implements ReaderEngine {
         ? range.getBoundingClientRect()
         : { left: 0, top: 0, width: 0, height: 0 };
     const anchor = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    const nativeSelection = this.collectSelectionBlocks(range);
+    this.pendingNativeSelection = nativeSelection;
+    let baseHighlightState: 'add' | 'remove' = 'add';
+    if (nativeSelection) {
+      const source = this.sourceByPath.get(chapter.path);
+      if (source) {
+        const preview = planBaseHighlightToggle(source, { path: chapter.path, blocks: nativeSelection });
+        if (preview.ok && preview.added === 0 && preview.removed > 0) baseHighlightState = 'remove';
+      }
+    }
     const info: SelectionInfo = {
       text: quote,
       cfiRange: encodeBaseQuoteLocator(locator),
       chapterIndex: this.index,
       anchor,
       bounds: anchor,
+      ...(nativeSelection ? { nativeSelection, baseHighlightState } : {}),
     };
     this.opts?.onSelect?.(info, { release });
   }
@@ -1168,5 +1420,8 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.annotations = [];
     this.lastBasePath = '';
     this.wordCount = 0;
+    this.sourceByPath.clear();
+    this.nativeByPath.clear();
+    this.pendingNativeSelection = undefined;
   }
 }

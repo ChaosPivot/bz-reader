@@ -8,6 +8,8 @@
  * 只读：不写 store，不改数据。写操作一律走 data/notes.ts 的纯函数。
  * ============================================================ */
 import type { Bookmark, Highlight, KbLink, ReaderBook } from '../data/schema';
+import type { BaseNativeHighlightItem } from '../data/base-highlight';
+import { encodeBaseQuoteLocator } from '../data/base-locator';
 import { HIGHLIGHT_COLORS, colorCss, colorLabel } from '../data/notes';
 import { ideaTagMatches, parseIdeaTags, collectIdeaTags, type IdeaTagStat } from '../data/idea-tags';
 import { compareMarkText, type MarkSort } from '../data/mark-order';
@@ -34,6 +36,9 @@ export interface MarkRow {
   chapterIndex: number;
   createdAt: number;
   cfiRange: string;
+  /** base 书原生 == 派生条目（不是 BookNotes.highlights） */
+  native?: boolean;
+  nativeTarget?: { path: string; sourceStart: number; sourceEnd: number };
 }
 
 export interface BmkRow {
@@ -95,6 +100,36 @@ export function marksOf(book: ReaderBook, sort: MarkSort = 'time'): MarkRow[] {
       return (a.createdAt || 0) - (b.createdAt || 0);
     })
     .map((h) => markRow(book, h));
+}
+
+/** base 书原生 == 高亮行：每个 == 段一条，按目录章节 + 源码位置顺序，不读旧 BookNotes。 */
+export function nativeMarksOf(
+  book: ReaderBook,
+  entries: readonly BaseNativeHighlightItem[],
+): MarkRow[] {
+  const first = HIGHLIGHT_COLORS[0] ?? { value: 'amber' };
+  return entries.map((h) => {
+    const base: Highlight = {
+      id: `${h.path}:${h.sourceStart}:${h.sourceEnd}`,
+      text: h.text,
+      cfiRange: encodeBaseQuoteLocator({
+        v: 1,
+        path: h.path,
+        quote: h.text,
+        prefix: h.prefix,
+        suffix: h.suffix,
+      }),
+      chapterTitle: h.chapterTitle?.trim() || NO_CHAPTER,
+      chapterIndex: h.chapterIndex ?? 0,
+      color: first.value,
+      createdAt: h.order,
+    };
+    return {
+      ...markRow(book, base),
+      native: true,
+      nativeTarget: { path: h.path, sourceStart: h.sourceStart, sourceEnd: h.sourceEnd },
+    };
+  });
 }
 
 /** 全库标注，时间倒序（笔记页默认的「最近写过」） */

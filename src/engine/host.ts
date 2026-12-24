@@ -64,6 +64,11 @@ import { imageHitOf } from './image-tap';
 import { debugEvent } from '../data/debug-log';
 import { isMobileShell } from '../core/mobile';
 import type { AiShotSource } from './reader-engine';
+import type {
+  BaseHighlightActionResult,
+  BaseNativeHighlightItem,
+  BaseSelectionBlock,
+} from '../data/base-highlight';
 
 /** 宿主坐标系里的矩形（左上角 + 宽高，单位 CSS px） */
 export interface Rect {
@@ -110,6 +115,10 @@ export interface SelectionInfo {
   pdfSelection?: { beginIndex: number; beginOffset: number; endIndex: number; endOffset: number };
   /** PDF 框选的页面坐标矩形（pt），对应 PDF++ 的 `rect=` */
   pdfRect?: { left: number; top: number; width: number; height: number };
+  /** base 书原生高亮规划用的块级选区快照 */
+  nativeSelection?: BaseSelectionBlock[];
+  /** base 书：当前选区是新增高亮还是完整落在已有高亮内（切换为取消） */
+  baseHighlightState?: 'add' | 'remove';
 }
 
 /** 交给引擎去画的标注（宿主只认定位串与颜色） */
@@ -157,6 +166,15 @@ export interface SearchHit {
   /** 章节名/序号：供搜索结果显示所属章节；旧引擎可不填 */
   chapterLabel?: string;
   chapterIndex?: number;
+}
+
+/** 点击 base 书原生 == 高亮时交给视图的信息 */
+export interface NativeHighlightTapInfo {
+  path: string;
+  sourceStart: number;
+  sourceEnd: number;
+  text: string;
+  anchor: Rect;
 }
 
 /**
@@ -214,6 +232,10 @@ export interface MountOptions {
   onSelect?: (info: SelectionInfo | null, opts?: { release?: boolean }) => void;
   /** 点中一条已画好的标注 */
   onAnnotTap?: (info: { cfiRange: string; anchor: Rect }) => void;
+  /** base 书派生的原生高亮列表（打开/刷新/写入后） */
+  onNativeHighlights?: (entries: readonly BaseNativeHighlightItem[]) => void;
+  /** 点中 base 书正文里的原生 == 高亮（简化工具条） */
+  onNativeHighlightTap?: (info: NativeHighlightTapInfo) => void;
   /**
    * 点中书里的图片（开关 prefs.imageZoom 打开时）。
    * 给了才拦下这一下、不翻页；没给就照旧翻页。

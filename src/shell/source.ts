@@ -116,6 +116,10 @@ export interface ShellSource {
   clearSelection: () => void;
   /** 从笔记库重扫一遍书 */
   syncVault: () => void;
+  /** base 书：切换/添加当前选区对应的原生 == 高亮；返回是否成功 */
+  toggleBaseHighlight?: (mode?: 'toggle' | 'add') => Promise<boolean>;
+  /** base 书：删除指定源文件位置的原生 == 高亮 */
+  deleteBaseHighlight?: (path: string, sourceStart: number, sourceEnd: number) => Promise<boolean>;
   /**
    * 升级后第一次画到书库页时调一次：该弹更新日志就弹。
    *

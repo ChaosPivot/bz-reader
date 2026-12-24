@@ -219,6 +219,7 @@ export function coverHtml(
     glyph: string;
     title: string;
     id?: string;
+    base?: boolean;
     clip?: boolean;
     clipArticleCount?: number;
     clipSourceCount?: number;
@@ -243,7 +244,7 @@ export function coverHtml(
       r.title,
     )}</span><span class="cl">${esc(bits.join(' · '))}</span></div>`;
   }
-  return `<div class="bzs-cov ${cls}"${cid} style="background:${r.bg};color:${r.fg}"><span class="spine"></span><span class="ct">${esc(
+  return `<div class="bzs-cov${r.base ? ' is-basecov' : ''} ${cls}"${cid} style="background:${r.bg};color:${r.fg}"><span class="spine"></span><span class="ct">${esc(
     r.glyph,
   )}</span></div>`;
 }

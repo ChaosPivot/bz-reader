@@ -40,6 +40,8 @@ export interface BookRow {
   bg: string;
   fg: string;
   glyph: string;
+  /** base 书：封面显示完整书名（其余书仍取前两字题签） */
+  base?: boolean;
   chapterTitle: string;
   noteCount: number;
   /** 文件不在登记的路径上：书卡压暗 + 角标，点它进「重新定位」 */
@@ -79,10 +81,11 @@ function coverColors(id: string): [string, string, string] {
   return COVER_COLORS[hash(id) % COVER_COLORS.length];
 }
 
-/** 书名取前两字做封面题签；英文书名取首词前两字母 */
-export function glyphOf(title: string): string {
+/** 书名取前两字做封面题签；英文书名取首词前两字母。full=true 时保留完整书名（base 书用）。 */
+export function glyphOf(title: string, full = false): string {
   const t = title.trim();
   if (!t) return '无题';
+  if (full) return t;
   // 中文按字取两枚
   if (/[\u4e00-\u9fa5]/.test(t[0])) return t.replace(/[\s·・:：]/g, '').slice(0, 2);
   return t.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'BK';
@@ -118,6 +121,7 @@ export function toRow(app: App, b: ReaderBook): BookRow {
   const status: BookStatus = done ? 'done' : percent > 0 ? 'reading' : 'new';
   const [c1, c2, fg] = coverColors(b.id);
   const title = b.meta.title || '未命名';
+  const isBase = (b.fileRef.format || '').toLowerCase() === 'base';
   const noteCount = b.notes.highlights.length;
   /* 分组只认手动指定（domain.shelfOf）：书自带题材不参与分类（2026-11-18） */
   const shelf = shelfOf(b);
@@ -141,7 +145,8 @@ export function toRow(app: App, b: ReaderBook): BookRow {
     coverUrl: resourceUrl(app, b.meta.coverPath),
     bg: `linear-gradient(150deg,${c1},${c2})`,
     fg,
-    glyph: glyphOf(title),
+    glyph: glyphOf(title, isBase),
+    base: isBase,
     chapterTitle: b.reading.position.chapterTitle || '',
     noteCount,
     missing: b.fileRef.fileMissing === true,

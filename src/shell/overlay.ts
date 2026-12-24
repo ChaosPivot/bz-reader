@@ -1236,9 +1236,10 @@ function overlayDetail(bookId?: string): string {
        （由 .bzs-cover 自己的样式给）。 */
     bg: 'linear-gradient(150deg, var(--background-secondary), var(--background-primary))',
     fg: 'var(--text-muted)',
-    glyph: glyphOf(b.meta.title || '无题'),
+    glyph: glyphOf(b.meta.title || '无题', b.fileRef.format === 'base'),
     title: b.meta.title || '',
     id: b.id,
+    base: b.fileRef.format === 'base',
   })}<div>
       <h2>${esc(b.meta.title || '未命名')}</h2>
       <div class="au">${esc(b.meta.author || '佚名')}</div>
@@ -1611,9 +1612,10 @@ function overlayEditMeta(bookId?: string): string {
             coverUrl: null,
             bg: 'linear-gradient(150deg, var(--background-secondary), var(--background-primary))',
             fg: 'var(--text-muted)',
-            glyph: glyphOf(titleValue || '无题'),
+            glyph: glyphOf(titleValue || '无题', b.fileRef.format === 'base'),
             title: titleValue,
             id: b.id,
+            base: b.fileRef.format === 'base',
           },
           'is-meta2cov',
         )}

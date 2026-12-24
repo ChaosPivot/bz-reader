@@ -752,6 +752,15 @@
   letter-spacing: .08em;
   writing-mode: horizontal-tb;
 }
+.bzs-bkrow2 .bzs-cov.is-basecov .ct {
+  font-size: 9px;
+  line-height: 1.25;
+  letter-spacing: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  word-break: break-all;
+}
 
 .bzs-bkrow2 .bi {
   flex: 1;

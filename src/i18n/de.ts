@@ -2258,4 +2258,11 @@ export const DE: Record<MsgKey, string> = {
   'settings.layout.restore': 'Typografie der Einstellungen wiederherstellen',
   'notice.frame.hint': 'Auf der Seite einen Rahmen ziehen; zum Beenden auf die Seite tippen oder Esc drücken',
   'menu.frame': 'Bereich anmerken',
+  'base.error.title': 'base-Buch konnte nicht geöffnet werden',
+  'base.error.parse': 'Die .base-Datei konnte nicht geparst werden: {detail}',
+  'base.error.structure': 'Die .base-Datei ist unvollständig: {detail}',
+  'base.error.filter': 'Der Filter konnte nicht ausgewertet werden: {detail}',
+  'base.error.generic': 'Das Verzeichnis konnte nicht aufgelöst werden: {detail}',
+  'base.empty.title': 'Keine passenden Notizen',
+  'base.empty.desc': 'Die erste Ansicht dieser .base-Datei entspricht keinen Markdown-Notizen im Vault.',
 };

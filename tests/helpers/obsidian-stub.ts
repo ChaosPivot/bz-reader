@@ -405,3 +405,40 @@ export class TFile {
     this.extension = path.split('.').pop() ?? '';
   }
 }
+
+
+/** 组件生命周期替身：引擎用 Component 管理 MarkdownRenderer 的子组件 */
+export class Component {
+  private loaded = false;
+  onload?: () => void;
+  onunload?: () => void;
+  load(): void {
+    if (this.loaded) return;
+    this.loaded = true;
+    this.onload?.();
+  }
+  unload(): void {
+    if (!this.loaded) return;
+    this.loaded = false;
+    this.onunload?.();
+  }
+  addChild(child: Component): void {
+    child.load();
+  }
+  registerEvent(): void { /* noop */ }
+  registerDomEvent(): void { /* noop */ }
+  registerInterval(): number { return 0; }
+}
+
+/** MarkdownRenderer 替身：测试里把 Markdown 原文放进正文节点，供断言调用参数与 DOM */
+export const MarkdownRenderer = {
+  async render(
+    _app: unknown,
+    markdown: string,
+    el: HTMLElement,
+    _sourcePath: string,
+    _component: unknown,
+  ): Promise<void> {
+    el.textContent = markdown;
+  },
+};

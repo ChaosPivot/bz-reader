@@ -5606,8 +5606,11 @@ export class ReaderView extends ItemView {
        判定按「引擎种类」而不是只看 isPdf——否则从 EPUB 切到 CBZ 会
        复用上一个 foliate 实例，漫画视图根本挂不上来。 */
     const wantKind = book.fileRef.format === 'pdf' ? 'pdf'
-      : book.fileRef.format === 'cbz' ? 'manga' : 'book';
-    const curKind = this.host.isPdf ? 'pdf' : this.host.isManga ? 'manga' : 'book';
+      : book.fileRef.format === 'cbz' ? 'manga'
+        : book.fileRef.format === 'base' ? 'base' : 'book';
+    const curKind = this.host.isPdf ? 'pdf'
+      : this.host.isManga ? 'manga'
+        : this.host.isBase ? 'base' : 'book';
     if (wantKind !== curKind) {
       await this.host.destroy();
       this.host = createEngine(book.fileRef.format, this.api.app);
@@ -5739,7 +5742,8 @@ export class ReaderView extends ItemView {
              没有它就只能看到一片色块。剪藏本是虚拟书，没有封面可解。
              用户上传替换过封面（R4）时整条跳过：`coverPath` 在有
              `coverEdited` 时表示用户那张图，不能被原书封面缓存盖掉。 */
-          if (!clipBook && book.meta.coverEdited !== true) {
+          const isBaseBook = book.fileRef.format === 'base';
+          if (!clipBook && !isBaseBook && book.meta.coverEdited !== true) {
             void ensureCoverFromFoliate(this.api.app, book, fb).then(() => {
               if (book.meta.coverEdited === true) return;
               const path = coverPathOf(book.id);
@@ -5758,7 +5762,7 @@ export class ReaderView extends ItemView {
              太早扫会拿到上一本的书单。PDF 由引擎自己推，这里直接返回。
              扫描结果有缓存（按书路径），开书时清一次，别拿上一次的旧账。 */
           invalidatePdfBacklinks();
-          if (!clipBook) this.publishEpubCites();
+          if (!clipBook && !isBaseBook) this.publishEpubCites();
           this.api.store.touch();
           notifyShell();
         },
@@ -6173,7 +6177,7 @@ export class ReaderView extends ItemView {
    */
   private publishEpubCites(): void {
     const book = this.book;
-    if (!book || this.host.isPdf) return;
+    if (!book || this.host.isPdf || this.host.isBase) return;
     const hits = epubBacklinkHits(
       collectPdfBacklinks(this.api.app, book.fileRef.vaultPath),
       book.fileRef.vaultPath,
@@ -6199,7 +6203,7 @@ export class ReaderView extends ItemView {
    * 会把翻页卡出顿挫。等它安静下来再算。PDF 由引擎自己刷新，不掺和。
    */
   private scheduleEpubCites(): void {
-    if (this.host.isPdf) return;
+    if (this.host.isPdf || this.host.isBase) return;
     if (this.citesTimer !== null) window.clearTimeout(this.citesTimer);
     this.citesTimer = window.setTimeout(() => {
       this.citesTimer = null;

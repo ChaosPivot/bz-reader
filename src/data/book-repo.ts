@@ -14,8 +14,8 @@ import { invalidatePdfBacklinks } from './pdf-backlink';
 import { isClipBookRecord } from './clip-book-entry';
 
 /** 基础版认得的格式。高级版放开全部，由调用方传 allowed 覆盖。 */
-export const BASE_FORMATS: BookFormat[] = ['epub', 'txt'];
-export const PRO_FORMATS: BookFormat[] = ['epub', 'txt', 'mobi', 'azw3', 'fb2', 'cbz', 'pdf'];
+export const BASE_FORMATS: BookFormat[] = ['epub', 'txt', 'base'];
+export const PRO_FORMATS: BookFormat[] = ['epub', 'txt', 'mobi', 'azw3', 'fb2', 'cbz', 'pdf', 'base'];
 
 /** 给文案用的格式枚举：「EPUB / TXT」 */
 export function BOOK_FORMATS_LABEL(formats: BookFormat[]): string {
@@ -31,6 +31,7 @@ const EXT_TO_FORMAT: Record<string, BookFormat> = {
   fb2: 'fb2',
   cbz: 'cbz',
   pdf: 'pdf',
+  base: 'base',
 };
 
 export function formatOf(path: string): BookFormat | null {

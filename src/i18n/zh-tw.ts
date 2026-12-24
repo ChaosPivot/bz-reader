@@ -2249,4 +2249,11 @@ export const ZH_TW: Record<MsgKey, string> = {
   'settings.layout.restore': '恢復設定頁排版',
   'notice.frame.hint': '在頁面上拖一個框；點一下頁面或按 Esc 退出',
   'menu.frame': '畫框批註',
+  'base.error.title': '無法開啟 base 書',
+  'base.error.parse': '解析 .base 檔案失敗：{detail}',
+  'base.error.structure': '.base 檔案結構不完整：{detail}',
+  'base.error.filter': '篩選條件求值失敗：{detail}',
+  'base.error.generic': '目錄解析失敗：{detail}',
+  'base.empty.title': '沒有符合的筆記',
+  'base.empty.desc': '目前 .base 的第一個檢視沒有符合筆記庫中 Markdown 筆記的項目。',
 };

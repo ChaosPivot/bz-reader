@@ -2358,7 +2358,9 @@ export function createPlugin(cfg: PluginConfig) {
      */
     private registerBookFileExtensions(): void {
       for (const fmt of PRO_FORMATS) {
-        if (fmt === 'txt') continue;
+        /* .txt 原生是纯文本笔记；.base 原生是 Obsidian Bases 界面。抢注哪一个都会
+           让用户失去原来的打开方式：base 书只通过「加入书架」/导入面板扫描入库。 */
+        if (fmt === 'txt' || fmt === 'base') continue;
         try {
           this.registerExtensions([fmt], VIEW_TYPE_READER);
         } catch {

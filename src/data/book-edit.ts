@@ -121,7 +121,7 @@ export function isCustomCover(book: ReaderBook): boolean {
  */
 export function coverSourceOf(book: ReaderBook): CoverSource {
   if (isCustomCover(book)) return 'custom';
-  if (book.fileRef.format === 'txt') return 'none';
+  if (book.fileRef.format === 'txt' || book.fileRef.format === 'base') return 'none';
   return 'builtin';
 }
 

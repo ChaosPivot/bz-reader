@@ -2260,4 +2260,11 @@ export const FR: Record<MsgKey, string> = {
   'settings.layout.restore': 'Rétablir la typographie des paramètres',
   'notice.frame.hint': 'Tracez un cadre sur la page ; touchez la page ou appuyez sur Échap pour quitter',
   'menu.frame': 'Annoter une zone',
+  'base.error.title': 'Impossible d\'ouvrir le livre base',
+  'base.error.parse': 'Impossible d\'analyser le fichier .base : {detail}',
+  'base.error.structure': 'Le fichier .base est incomplet : {detail}',
+  'base.error.filter': 'Impossible d\'évaluer le filtre : {detail}',
+  'base.error.generic': 'Impossible de résoudre le répertoire : {detail}',
+  'base.empty.title': 'Aucune note correspondante',
+  'base.empty.desc': 'La première vue de ce fichier .base ne correspond à aucune note Markdown du coffre.',
 };

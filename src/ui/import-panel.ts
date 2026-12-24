@@ -106,7 +106,7 @@ export function mountImport(host: HTMLElement, deps: ImportDeps): () => void {
   const grabBtn = el('button', 'bzr-btn', '选择本地文件…');
   grabBtn.type = 'button';
   const grab = el('div', 'bzr-imp-local');
-  grab.append(el('span', 'd', `文件会被复制进库里，之后由笔记库统一管理。支持 ${BOOK_FORMATS_LABEL(formats)}。`), grabBtn);
+  grab.append(el('span', 'd', `文件会被复制进库里，之后由笔记库统一管理。支持 ${BOOK_FORMATS_LABEL(formats.filter((f) => f !== 'base'))}。`), grabBtn);
 
   const confirmBtn = el('button', 'bzr-btn is-primary', '加入书架');
   confirmBtn.type = 'button';

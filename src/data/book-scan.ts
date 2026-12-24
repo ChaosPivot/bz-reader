@@ -50,7 +50,8 @@ export async function readFingerprint(app: App, path: string, _size = 0): Promis
  */
 export async function readBookMeta(app: App, path: string, size = 0): Promise<EngineMeta | null> {
   const format = formatOf(path);
-  if (!format || format === 'txt') return null;
+  /* base 书由自己的目录解析器管理，没有 foliate/PDF 可读的内嵌书目。 */
+  if (!format || format === 'txt' || format === 'base') return null;
   if (size > MAX_META_SOURCE) return null;
   const data = await app.vault.adapter.readBinary(path);
   /* PDF 不走 foliate 的 makeBook：它没有 PDF loader。用 pdf.js 读 info /

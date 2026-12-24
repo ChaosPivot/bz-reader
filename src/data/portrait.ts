@@ -276,7 +276,9 @@ export function estimateChars(book: Pick<ReaderBook, 'meta' | 'fileRef'> | null 
   const raw = Number(book?.meta?.wordCount) || 0;
   if (raw > 0) {
     /* UTF-8 中文 3 字节/字 + XHTML 标签，实测折算系数约 2.6；保守取 2.5（宁可高估） */
-    return book?.fileRef?.format === 'txt' ? raw : Math.round(raw / 2.5);
+    return book?.fileRef?.format === 'txt' || book?.fileRef?.format === 'base'
+      ? raw
+      : Math.round(raw / 2.5);
   }
   const bytes = Number(book?.fileRef?.size) || 0;
   return bytes > 0 ? Math.round(bytes / 4) : 0;

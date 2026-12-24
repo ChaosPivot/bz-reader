@@ -19,6 +19,7 @@ import { EngineHost } from './host';
 import type { Anchor } from '../core/tts-anchor';
 import { PdfEngineHost } from './pdf/host';
 import { MangaEngineHost } from './manga/host';
+import { BaseBookEngineHost } from './base/host';
 
 /**
  * 跳转历史（「回到上一处」）。
@@ -137,6 +138,8 @@ export interface ReaderEngine {
   readonly isPdf: boolean;
   /** 漫画走第三套渲染（图片页，没有文字层） */
   readonly isManga?: boolean;
+  /** base 书走专用 Markdown 渲染引擎 */
+  readonly isBase?: boolean;
   /**
    * 引擎自己的翻页方式（漫画有独立于全局 prefs.flow 的排版流）。
    * 不提供时视图层退回 PDF / EPUB 各自的偏好。
@@ -326,5 +329,6 @@ export interface ReaderEngine {
 export function createEngine(format: BookFormat, app: App): ReaderEngine {
   if (format === 'pdf') return new PdfEngineHost(app);
   if (format === 'cbz') return new MangaEngineHost(app);
+  if (format === 'base') return new BaseBookEngineHost(app);
   return new EngineHost(app);
 }

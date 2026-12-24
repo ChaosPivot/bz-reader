@@ -184,7 +184,7 @@ const MAX_COVER_SOURCE = 40 * 1024 * 1024;
 
 /** 打开书 → 取封面 Blob。TXT 没有封面，直接返回 null。 */
 async function extract(app: App, book: ReaderBook): Promise<{ buf: ArrayBuffer; mime: string } | null> {
-  if (book.fileRef.format === 'txt') return null;
+  if (book.fileRef.format === 'txt' || book.fileRef.format === 'base') return null;
   const size = book.fileRef.size ?? 0;
   if (size > MAX_COVER_SOURCE) return null;
   const data = await app.vault.adapter.readBinary(book.fileRef.vaultPath);
@@ -219,7 +219,7 @@ export async function ensureCoverFromFoliate(
   /* 用户自定义了封面（2026-11-30 review R4）：原书封面不必解，也不能让它
      写进 `meta.coverPath`——那个字段在有 coverEdited 时表示「用户上传的图」。 */
   if (book.meta.coverEdited === true && book.meta.coverPath) return null;
-  if (book.fileRef.format === 'txt') return null;
+  if (book.fileRef.format === 'txt' || book.fileRef.format === 'base') return null;
   const cached = MEM.get(keyOf(book));
   if (cached) return cached;
 
@@ -368,7 +368,7 @@ export async function coverUrl(app: App, book: ReaderBook): Promise<string | nul
       delete book.meta.coverPath;
     }
   }
-  if (book.fileRef.format === 'txt') return null;
+  if (book.fileRef.format === 'txt' || book.fileRef.format === 'base') return null;
   const cached = MEM.get(keyOf(book));
   if (cached) return cached;
 

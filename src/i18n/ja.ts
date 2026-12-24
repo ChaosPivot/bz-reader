@@ -2252,4 +2252,11 @@ export const JA: Record<MsgKey, string> = {
   'settings.layout.restore': '設定ページの組版に戻す',
   'notice.frame.hint': 'ページ上で枠をドラッグします。ページをタップするか Esc で終了',
   'menu.frame': '枠で囲んで注釈',
+  'base.error.title': 'base ブックを開けません',
+  'base.error.parse': '.base ファイルを解析できません：{detail}',
+  'base.error.structure': '.base ファイルの構造が不完全です：{detail}',
+  'base.error.filter': 'フィルター条件を評価できません：{detail}',
+  'base.error.generic': '目次を解決できません：{detail}',
+  'base.empty.title': '一致するノートがありません',
+  'base.empty.desc': 'この .base ファイルの最初のビューに一致する Markdown ノートがボールトにありません。',
 };

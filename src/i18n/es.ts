@@ -2259,4 +2259,11 @@ export const ES: Record<MsgKey, string> = {
   'settings.layout.restore': 'Restaurar la tipografía de los ajustes',
   'notice.frame.hint': 'Arrastra un recuadro sobre la página; toca la página o pulsa Esc para salir',
   'menu.frame': 'Anotar una zona',
+  'base.error.title': 'No se pudo abrir el libro base',
+  'base.error.parse': 'No se pudo analizar el archivo .base: {detail}',
+  'base.error.structure': 'El archivo .base está incompleto: {detail}',
+  'base.error.filter': 'No se pudo evaluar el filtro: {detail}',
+  'base.error.generic': 'No se pudo resolver el directorio: {detail}',
+  'base.empty.title': 'No hay notas coincidentes',
+  'base.empty.desc': 'La primera vista de este archivo .base no coincide con ninguna nota Markdown de la bóveda.',
 };

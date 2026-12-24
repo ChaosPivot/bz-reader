@@ -2391,6 +2391,13 @@ export const ZH = {
   'island.tonight.open': '开一本',
   'island.tonight.compactSub': '{n} 本读到一半',
   'island.err.noSelection': '还没有选中的文字',
+  'base.error.title': '无法打开 base 书',
+  'base.error.parse': '解析 .base 文件失败：{detail}',
+  'base.error.structure': '.base 文件结构不完整：{detail}',
+  'base.error.filter': '过滤条件求值失败：{detail}',
+  'base.error.generic': '目录解析失败：{detail}',
+  'base.empty.title': '没有匹配的笔记',
+  'base.empty.desc': '当前 .base 的第一视图没有匹配到笔记库中的 Markdown 笔记。',
 } as const;
 
 export type MsgKey = keyof typeof ZH;

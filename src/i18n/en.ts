@@ -2262,4 +2262,11 @@ export const EN: Record<MsgKey, string> = {
   'settings.layout.restore': 'Restore settings typography',
   'notice.frame.hint': 'Drag a box on the page; tap the page or press Esc to exit',
   'menu.frame': 'Box annotation',
+  'base.error.title': 'Could not open base book',
+  'base.error.parse': 'Could not parse the .base file: {detail}',
+  'base.error.structure': 'The .base file is incomplete: {detail}',
+  'base.error.filter': 'Could not evaluate the filter: {detail}',
+  'base.error.generic': 'Could not resolve the directory: {detail}',
+  'base.empty.title': 'No matching notes',
+  'base.empty.desc': 'The first view of this .base file matches no Markdown notes in the vault.',
 };

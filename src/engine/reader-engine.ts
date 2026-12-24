@@ -272,6 +272,8 @@ export interface ReaderEngine {
   /** 章名 → 章序号（AI 依据跳转要在目标章里搜，先算好序号）；找不到 -1 */
   chapterIndexOf?(title: string): number;
   clearSearch(): void;
+  /** base 书手动刷新：重新解析 .base 并重渲染当前笔记 */
+  reload?(): Promise<void>;
   /**
    * 只把词标在页面上，不再扫一遍。
    *

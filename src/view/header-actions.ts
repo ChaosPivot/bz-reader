@@ -11,6 +11,7 @@
 import { locale, t, type Locale, type MsgKey } from '../i18n';
 import { bookmarkAt } from '../data/notes';
 import type { ReaderBook } from '../data/schema';
+import { isBaseHiddenAction, isBaseOnlyAction } from '../data/base-features';
 
 export type HeaderActionId =
   | 'toc'
@@ -32,7 +33,8 @@ export type HeaderActionId =
   | 'clipSave'
   | 'clipNote'
   | 'clipPanel'
-  | 'clipSummary';
+  | 'clipSummary'
+  | 'refresh';
 
 export interface HeaderActionSpec {
   id: HeaderActionId;
@@ -89,6 +91,7 @@ const SPEC: ReadonlyArray<{ id: HeaderActionId; icon: string; labelKey?: MsgKey 
      一段导语），不是「离开这一章」的动作，和左边四颗不是一类。图标用 sparkles
      而不是一段文字图标：后者在 16px 下和「剪藏笔记」的 file-text 分不清。 */
   { id: 'clipSummary', icon: 'sparkles', labelKey: 'clip.action.summary' },
+  { id: 'refresh', icon: 'refresh-cw', labelKey: 'base.action.refresh' },
 ];
 
 /**
@@ -263,7 +266,7 @@ export const HEADER_ACTION_IDS: HeaderActionId[] = SPEC.map((s) => s.id);
  * 只会让人以为普通书上也能露出来；`headerOrder` 也不该存它们。
  */
 export function userFacingActionIds(): HeaderActionId[] {
-  return HEADER_ACTION_IDS.filter((id) => !isClipAction(id));
+  return HEADER_ACTION_IDS.filter((id) => !isClipAction(id) && !isBaseOnlyAction(id));
 }
 
 /**
@@ -366,9 +369,11 @@ export function availableActions(
   pdf = false,
   clip = false,
   manga = false,
+  base = false,
 ): HeaderActionId[] {
   return HEADER_ACTION_IDS.filter(
     (id) =>
+      (base ? !isBaseHiddenAction(id) : !isBaseOnlyAction(id)) &&
       (pdf || !isPdfAction(id)) &&
       (pdf || manga || !isImagePageAction(id)) &&
       (!manga || !isMangaHiddenAction(id)) &&
@@ -414,9 +419,10 @@ export function headerActionsFor(
   phoneForm = mobile,
   clip = false,
   manga = false,
+  base = false,
 ): HeaderActionId[] {
   const hidden = new Set(cfg?.hidden ?? []);
-  const allowed = new Set(availableActions(phoneForm, pdf, clip, manga));
+  const allowed = new Set(availableActions(phoneForm, pdf, clip, manga, base));
   const list = orderedIds(cfg).filter((id) => allowed.has(id) && !hidden.has(id));
   /* 手机上剪藏四颗不参与那 3 个名额：它们只在剪藏本里有意义，挤掉目录 / 搜索
      会让同一台机器上的普通书也少一颗。四颗全部走 ⋮（见 headerOverflowFor）。 */
@@ -432,9 +438,10 @@ export function headerOverflowFor(
   phoneForm = mobile,
   clip = false,
   manga = false,
+  base = false,
 ): HeaderActionId[] {
-  const shown = headerActionsFor(mobile, cfg, pdf, phoneForm, clip, manga);
-  const allowed = new Set(availableActions(phoneForm, pdf, clip, manga));
+  const shown = headerActionsFor(mobile, cfg, pdf, phoneForm, clip, manga, base);
+  const allowed = new Set(availableActions(phoneForm, pdf, clip, manga, base));
   return orderedIds(cfg).filter((id) => allowed.has(id) && !shown.includes(id));
 }
 

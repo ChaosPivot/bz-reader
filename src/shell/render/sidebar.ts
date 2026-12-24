@@ -860,6 +860,8 @@ function aiBody(v: SidebarView): string {
 
 export function viewSidebar(v: SidebarView): string {
   const book = v.book;
+  const isBase = book?.fileRef?.format === 'base';
+  const tab = isBase && v.tab === 'ai' ? 'toc' : v.tab;
   const title = book ? book.meta.title || t('side.untitled') : t('side.noBook');
   const author = book?.meta.author ? `<span class="author">${esc(book.meta.author)}</span>` : '';
   const counts = book
@@ -881,13 +883,14 @@ export function viewSidebar(v: SidebarView): string {
           : 0;
 
   const tabs = SIDE_TABS
-    .map((tab) => {
-      const n = tabCount(tab.value);
+    .filter((item) => !(item.value === 'ai' && isBase))
+    .map((item) => {
+      const n = tabCount(item.value);
       /* 三位数会把页签挤歪：超过 99 只报「99+」，准确数在各自的页里还能数 */
       const badge = n > 99 ? '99+' : String(n);
-      const label = t(tab.key);
-      return `<button class="bzs-sbtab${v.tab === tab.value ? ' on' : ''}" data-act="sbtab" data-tab="${tab.value}"><span class="bzs-sr-only">${label}</span>${icoNative(
-        tab.icon,
+      const label = t(item.key);
+      return `<button class="bzs-sbtab${tab === item.value ? ' on' : ''}" data-act="sbtab" data-tab="${item.value}"><span class="bzs-sr-only">${label}</span>${icoNative(
+        item.icon,
       )}${n ? `<span class="n">${badge}</span>` : ''}</button>`;
     })
     .join('');
@@ -895,7 +898,7 @@ export function viewSidebar(v: SidebarView): string {
   let body: string;
   if (!book) {
     body = `<div class="bzs-empty">${t('side.empty')}<br>${t('side.emptyHint')}</div>`;
-  } else if (v.tab === 'toc') {
+  } else if (tab === 'toc') {
     body = v.toc?.length
       ? tocBody(
           v.toc,
@@ -906,11 +909,11 @@ export function viewSidebar(v: SidebarView): string {
       : `<div class="bzs-empty">${t('side.toc.notReady')}<br><button class="bzs-btn sm" data-act="openbook" data-id="${esc(
           book.id,
         )}">${t('side.toc.openCurrent')}</button></div>`;
-  } else if (v.tab === 'bookmarks') {
+  } else if (tab === 'bookmarks') {
     body = bookmarksBody(bmksOf(book));
-  } else if (v.tab === 'highlights') {
+  } else if (tab === 'highlights') {
     body = highlightsBody(marksOf(book, v.markSort ?? 'time'));
-  } else if (v.tab === 'cites') {
+  } else if (tab === 'cites') {
     body = citesBody(v.cites ?? [], v.activePage ?? 0, v.citesOnlyPage === true);
   } else {
     body = aiBody(v);
@@ -918,7 +921,7 @@ export function viewSidebar(v: SidebarView): string {
 
   /* 只有真正进到聊天态才切成「消息自己滚 + 输入条钉底」的布局；
      建索引 / 选建法 / 没配服务那几屏还是普通整页滚动。 */
-  const aiChat = v.tab === 'ai' && v.aiReady && v.aiIndex?.state === 'ready';
+  const aiChat = tab === 'ai' && v.aiReady && v.aiIndex?.state === 'ready';
   return `<div class="bzs-side">
     <div class="bzs-sbtabs">${tabs}</div>
     <div class="bzs-sbhead"><b>${esc(title)}</b>${author}</div>

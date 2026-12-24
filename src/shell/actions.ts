@@ -99,6 +99,7 @@ import { pickFolder } from '../core/folder-pick';
 import { REPO_URL, can, capLabel, type Cap } from '../data/entitlement';
 import { currentBzrData, purchaseUrlFor } from '../data/bzr-data';
 import { userFacingActionIds, isMobileHiddenAction, type HeaderActionId } from '../view/header-actions';
+import { isBaseUnsupportedAction } from '../data/base-features';
 import { moveHeaderAction, fillHeaderOrder } from './header-order';
 import type { ReaderPrefs } from '../data/prefs';
 import { TYPOGRAPHY_KEYS, type BookTypography, type TypographyKey } from '../data/book-layout';
@@ -1624,6 +1625,15 @@ export function closeStudyMoreMenu(): void {
   document.querySelectorAll<HTMLElement>('.bzs-more-btn.is-open').forEach((b) => b.removeClass('is-open'));
 }
 
+function isActiveBaseBook(): boolean {
+  try {
+    const active = liveBooks().find((book) => book.id === getState().bookId);
+    return active?.fileRef?.format === 'base';
+  } catch {
+    return false;
+  }
+}
+
 export function dispatchAction(
   act: string,
   el: HTMLElement,
@@ -1643,6 +1653,12 @@ export function dispatchAction(
    * 目前没有这种调用方。
    */
   const rerender = (): void => repaint();
+
+  /* base 书尚未实现的入口：不静默无反应，统一给出明确的「暂不支持」回执。 */
+  if (isBaseUnsupportedAction(act) && isActiveBaseBook()) {
+    notify(t('notice.base.unsupported'), 'info', 2200);
+    return;
+  }
 
   switch (act) {
     /* ── 手机三点菜单：一次只开一个，菜单项本身走下面的 study 分支 ── */
@@ -1702,6 +1718,10 @@ export function dispatchAction(
          「划线存成双链」是两件事，被拦时弹层要点亮用户刚点的那一行。 */
       if (d.tab === 'ai' && !requireCap('ai')) break;
       if (d.tab === 'cites' && !requireCap('cites')) break;
+      if (d.tab === 'ai' && isActiveBaseBook()) {
+        notify(t('notice.base.unsupported'), 'info', 2200);
+        break;
+      }
       if (d.tab) setState({ sideTab: d.tab as never });
       break;
     case 'swap':

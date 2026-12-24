@@ -2,8 +2,8 @@
  * bz-reader · base 书阅读引擎（engine/base/host.ts）
  *
  * 专用阅读引擎：把 .base 文件的第一视图解析成扁平章节列表，用 Obsidian
- * 原生 MarkdownRenderer 在阅读器 DOM 内渲染当前笔记。v1 只做连续滚动；
- * 章节导航、进度、标注、搜索等能力由后续切片接入。
+ * 原生 MarkdownRenderer 在阅读器 DOM 内渲染当前笔记。支持滚动翻页、
+ * 目录/进度、书内链接、标注、书签定位、正文搜索、手动刷新与阅读排版。
  * ============================================================ */
 import { Component, MarkdownRenderer, type App } from 'obsidian';
 import {
@@ -16,10 +16,24 @@ import {
   type BaseVaultFile,
   type BaseVaultSnapshot,
 } from '../../data/base-book';
+import {
+  decodeBasePosLocator,
+  decodeBaseQuoteLocator,
+  encodeBasePosLocator,
+  encodeBaseQuoteLocator,
+  locateQuote,
+  type BaseQuoteLocator,
+} from '../../data/base-locator';
 import type { EngineMeta } from '../../data/book-meta';
 import { titleFromPath } from '../../data/book-repo';
 import type { ReaderPrefs } from '../../data/prefs';
-import type { HostAnnotation, MountOptions, SearchHit } from '../host';
+import type {
+  HostAnnotation,
+  MountOptions,
+  RelocateInfo,
+  SearchHit,
+  SelectionInfo,
+} from '../host';
 import type { ReaderEngine } from '../reader-engine';
 import type { FoliateBook, FoliateTOCItem } from '../../types/foliate';
 import { t, type MsgKey } from '../../i18n';
@@ -42,7 +56,25 @@ type MaybeApp = {
       embeds?: Array<{ link: string }>;
       frontmatterLinks?: Array<{ link: string }>;
     } | null;
+    getFirstLinkpathDest?: (linkpath: string, sourcePath: string) => { path: string } | null;
   };
+  workspace?: {
+    openLinkText?: (linktext: string, sourcePath: string, newLeaf: boolean) => Promise<void> | void;
+  };
+};
+
+type FocusOptions = {
+  ratio?: number;
+  focusQuote?: BaseQuoteLocator;
+  subpath?: string;
+  emit?: boolean;
+};
+
+const FONT_FAMILIES: Record<ReaderPrefs['fontFamily'], string> = {
+  obsidian: 'var(--font-text, var(--font-interface, sans-serif))',
+  book: 'Georgia, "Times New Roman", "Songti SC", serif',
+  serif: '"Songti SC", "Noto Serif CJK SC", Georgia, serif',
+  sans: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
 };
 
 function errorMessage(error: unknown): string {
@@ -61,6 +93,20 @@ function errorKey(stage: BaseResolveError['stage']): MsgKey {
   return 'base.error.generic';
 }
 
+function rectOfEl(el: Element): { left: number; top: number; width: number; height: number } {
+  const rect = typeof (el as HTMLElement).getBoundingClientRect === 'function'
+    ? (el as HTMLElement).getBoundingClientRect()
+    : { left: 0, top: 0, width: 0, height: 0 };
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+function unwrap(el: HTMLElement): void {
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  parent.removeChild(el);
+}
+
 export class BaseBookEngineHost implements ReaderEngine {
   readonly isPdf = false;
   readonly isBase = true;
@@ -71,15 +117,20 @@ export class BaseBookEngineHost implements ReaderEngine {
   private readonly app: App;
   private container: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
+  private titleEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
   private component: Component | null = null;
   private opts: MountOptions | null = null;
+  private prefs: ReaderPrefs | null = null;
   private chapters: BaseChapter[] = [];
   private hrefs: string[] = [];
   private index = 0;
   private phase = 'idle';
   private renderSeq = 0;
   private destroyed = false;
+  private suppressScroll = false;
+  private annotations: HostAnnotation[] = [];
+  private searchMarks: HTMLElement[] = [];
 
   constructor(app: App) {
     this.app = app;
@@ -90,7 +141,8 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   get pageKey(): string {
-    return `base:${this.index}`;
+    const chapter = this.chapters[this.index];
+    return chapter ? `base:${chapter.path}` : `base:${this.index}`;
   }
 
   get currentChapterIndex(): number {
@@ -145,6 +197,8 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (!root) return;
     const doc = root.ownerDocument;
     root.replaceChildren();
+    this.bodyEl = null;
+    this.titleEl = null;
     const box = this.makeEl(doc, 'div', `bzr-base-state is-${kind}`);
     const head = this.makeEl(doc, 'div', 'bzr-base-state-title');
     head.textContent = title;
@@ -155,9 +209,13 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private renderResolveError(error: BaseResolveError): void {
-    const detail = error.expression
-      ? `${error.message} [${error.expression}]`
-      : error.message;
+    const detail = [
+      error.property ? `${error.property}:` : '',
+      error.message,
+      error.expression && error.expression !== error.message ? `[${error.expression}]` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     this.renderState('error', t('base.error.title'), t(errorKey(error.stage), { detail }));
   }
 
@@ -185,16 +243,87 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.opts?.onReady?.(book, meta);
   }
 
+  private attachRootListeners(root: HTMLElement): void {
+    root.addEventListener('scroll', this.onRootScroll);
+    root.addEventListener('mouseup', this.onRootMouseUp);
+    root.addEventListener('keyup', this.onRootKeyUp);
+    root.addEventListener('click', this.onRootClick);
+  }
+
+  private detachRootListeners(root: HTMLElement | null): void {
+    if (!root) return;
+    root.removeEventListener('scroll', this.onRootScroll);
+    root.removeEventListener('mouseup', this.onRootMouseUp);
+    root.removeEventListener('keyup', this.onRootKeyUp);
+    root.removeEventListener('click', this.onRootClick);
+  }
+
+  private readonly onRootScroll = (): void => {
+    if (this.suppressScroll || this.destroyed) return;
+    this.emitRelocate();
+  };
+
+  private readonly onRootMouseUp = (): void => {
+    this.emitSelection(true);
+  };
+
+  private readonly onRootKeyUp = (): void => {
+    this.emitSelection(true);
+  };
+
+  private readonly onRootClick = (event: Event): void => {
+    const root = this.rootEl;
+    const body = this.bodyEl;
+    if (!root || !body) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || typeof target.closest !== 'function') return;
+    const hl = target.closest<HTMLElement>('mark.bzr-base-hl');
+    if (hl && body.contains(hl)) {
+      event.preventDefault();
+      const cfiRange = hl.dataset.bzrCfi ?? '';
+      if (cfiRange) {
+        this.opts?.onAnnotTap?.({ cfiRange, anchor: rectOfEl(hl) });
+      }
+      return;
+    }
+    const anchor = target.closest<HTMLAnchorElement>('a');
+    if (!anchor || !body.contains(anchor)) return;
+    const href = anchor.dataset.href || anchor.getAttribute('data-href') || anchor.getAttribute('href') || '';
+    if (!href) return;
+    if (/^(?:https?:|mailto:|tel:|obsidian:)/i.test(href) || anchor.target === '_blank') return;
+    event.preventDefault();
+    event.stopPropagation();
+    void this.handleInternalLink(href);
+  };
+
+  private applyReadingStyle(): void {
+    const root = this.rootEl;
+    const prefs = this.prefs;
+    if (!root || !prefs) return;
+    root.style.setProperty('--bzr-base-font-size', `${prefs.fontSize}px`);
+    root.style.setProperty('--bzr-base-line-height', String(prefs.lineHeight));
+    root.style.setProperty('--bzr-base-page-margin', `${prefs.margin}px`);
+    root.style.setProperty('--bzr-base-text-align', prefs.align);
+    root.style.setProperty('--bzr-base-font-family', FONT_FAMILIES[prefs.fontFamily] ?? FONT_FAMILIES.obsidian);
+    root.style.setProperty('--bzr-base-bg', 'var(--bzr-surface-1, var(--background-primary))');
+    root.style.setProperty('--bzr-base-fg', 'var(--bzr-text-1, var(--text-normal))');
+    root.classList.toggle('is-eink', prefs.eink === true);
+  }
+
   async mount(container: HTMLElement, vaultPath: string, opts: MountOptions): Promise<void> {
     await this.destroy();
     this.destroyed = false;
     this.container = container;
     this.opts = opts;
+    this.prefs = opts.prefs;
+    this.lastBasePath = vaultPath;
     this.phase = 'loading';
     container.replaceChildren();
     const root = this.makeEl(container.ownerDocument, 'div', 'bzr-base-book');
     container.appendChild(root);
     this.rootEl = root;
+    this.attachRootListeners(root);
+    this.applyReadingStyle();
 
     let source: string;
     try {
@@ -233,24 +362,26 @@ export class BaseBookEngineHost implements ReaderEngine {
       return;
     }
 
-    await this.renderChapter(0);
+    await this.renderChapter(0, { emit: false });
     if (this.destroyed) return;
     this.notifyReady(vaultPath);
   }
 
-  private async renderChapter(index: number): Promise<void> {
+  private async renderChapter(index: number, focus: FocusOptions = {}): Promise<void> {
     const chapter = this.chapters[index];
     const root = this.rootEl;
     if (!chapter || !root) return;
     this.index = index;
     const seq = ++this.renderSeq;
     this.clearComponent();
+    this.searchMarks = [];
     root.replaceChildren();
     const doc = root.ownerDocument;
     const title = this.makeEl(doc, 'h1', 'bzr-base-chapter-title');
     title.textContent = chapter.title;
     const body = this.makeEl(doc, 'div', 'bzr-base-chapter-body');
     root.append(title, body);
+    this.titleEl = title;
     this.bodyEl = body;
 
     let markdown: string;
@@ -287,6 +418,64 @@ export class BaseBookEngineHost implements ReaderEngine {
     }
     if (seq !== this.renderSeq || this.destroyed) return;
     this.phase = 'ready';
+    this.drawAnnotations();
+    this.applyScrollRatio(focus.ratio ?? 0);
+    if (focus.focusQuote) {
+      this.markQuote(focus.focusQuote, 'bzr-base-search-hit');
+    } else if (focus.subpath) {
+      this.scrollToSubpath(focus.subpath);
+    }
+    if (focus.emit !== false) this.emitRelocate();
+  }
+
+  private maxScroll(): number {
+    const root = this.rootEl;
+    if (!root) return 0;
+    return Math.max(0, (root.scrollHeight || 0) - (root.clientHeight || 0));
+  }
+
+  private chapterRatio(): number {
+    const root = this.rootEl;
+    if (!root) return 0;
+    const max = this.maxScroll();
+    if (max <= 0) return 0;
+    return clamp01((root.scrollTop || 0) / max);
+  }
+
+  private applyScrollRatio(ratio: number): void {
+    const root = this.rootEl;
+    if (!root) return;
+    const max = this.maxScroll();
+    this.suppressScroll = true;
+    try {
+      root.scrollTop = Math.round(max * clamp01(ratio));
+    } finally {
+      this.suppressScroll = false;
+    }
+  }
+
+  private emitRelocate(): void {
+    if (!this.chapters.length) return;
+    const chapter = this.chapters[this.index];
+    if (!chapter) return;
+    const ratio = this.chapterRatio();
+    const percent = this.chapters.length ? (this.index + ratio) / this.chapters.length : 0;
+    const locator = encodeBasePosLocator({ v: 1, path: chapter.path, ratio });
+    const info: RelocateInfo = {
+      percent: clamp01(percent),
+      cfi: locator,
+      chapterIndex: this.index,
+      chapterTitle: chapter.title,
+      chapterHref: this.hrefs[this.index] ?? baseHrefOf(chapter.path),
+      sectionCurrent: this.index,
+      sectionTotal: this.chapters.length,
+      pageInChapter: 0,
+      pagesInChapter: 0,
+      bookPage: 0,
+      bookPages: 0,
+      remainingSeconds: 0,
+    };
+    this.opts?.onRelocate?.(info);
   }
 
   async start(cfi?: string, fraction = 0): Promise<void> {
@@ -297,57 +486,194 @@ export class BaseBookEngineHost implements ReaderEngine {
     }
     const pct = clamp01(fraction);
     if (pct > 0) {
-      const target = Math.min(this.chapters.length - 1, Math.max(0, Math.floor(pct * this.chapters.length)));
-      if (target !== this.index || !this.bodyEl) await this.renderChapter(target);
+      const pos = Math.min(this.chapters.length, pct * this.chapters.length);
+      const target = Math.min(this.chapters.length - 1, Math.floor(pos));
+      const ratio = clamp01(pos - target);
+      if (target !== this.index || !this.bodyEl) {
+        await this.renderChapter(target, { ratio });
+      } else {
+        this.applyScrollRatio(ratio);
+        this.emitRelocate();
+      }
+      return;
     }
+    this.applyScrollRatio(0);
+    this.emitRelocate();
   }
 
-  private scrollPage(direction: 1 | -1): void {
+  private scrollViewport(direction: 1 | -1): number | null {
     const root = this.rootEl;
-    if (!root) return;
-    const height = root.clientHeight || 1;
-    const top = root.scrollTop + direction * height * 0.9;
-    if (typeof root.scrollTo === 'function') root.scrollTo({ top });
-    else root.scrollTop = top;
+    if (!root) return null;
+    const height = root.clientHeight || 0;
+    if (height <= 0) return null;
+    const max = this.maxScroll();
+    if (direction > 0) {
+      if (max <= 0 || root.scrollTop >= max - 1) return null;
+      const next = Math.min(max, root.scrollTop + Math.max(1, height * 0.9));
+      root.scrollTop = next;
+      this.emitRelocate();
+      return next;
+    }
+    if (max <= 0 || root.scrollTop <= 1) return null;
+    const next = Math.max(0, root.scrollTop - Math.max(1, height * 0.9));
+    root.scrollTop = next;
+    this.emitRelocate();
+    return next;
   }
 
-  async next(): Promise<boolean | void> {
-    this.scrollPage(1);
+  async next(): Promise<boolean> {
+    if (!this.chapters.length) return false;
+    const root = this.rootEl;
+    if (root && (root.clientHeight || 0) > 0) {
+      if (this.scrollViewport(1) !== null) return true;
+    }
+    if (this.index < this.chapters.length - 1) {
+      await this.renderChapter(this.index + 1);
+      return true;
+    }
+    return false;
   }
 
-  async prev(): Promise<boolean | void> {
-    this.scrollPage(-1);
+  async prev(): Promise<boolean> {
+    if (!this.chapters.length) return false;
+    const root = this.rootEl;
+    if (root && (root.clientHeight || 0) > 0) {
+      if (this.scrollViewport(-1) !== null) return true;
+    }
+    if (this.index > 0) {
+      await this.renderChapter(this.index - 1, { ratio: 1 });
+      return true;
+    }
+    return false;
   }
 
   async goToPercent(fraction: number): Promise<void> {
     if (!this.chapters.length) return;
-    const target = Math.min(
-      this.chapters.length - 1,
-      Math.max(0, Math.floor(clamp01(fraction) * this.chapters.length)),
-    );
-    if (target !== this.index || !this.bodyEl) await this.renderChapter(target);
+    const pct = clamp01(fraction);
+    if (pct >= 1) {
+      await this.renderChapter(this.chapters.length - 1, { ratio: 1 });
+      return;
+    }
+    const pos = pct * this.chapters.length;
+    const target = Math.min(this.chapters.length - 1, Math.floor(pos));
+    const ratio = clamp01(pos - target);
+    if (target === this.index && this.bodyEl) {
+      this.applyScrollRatio(ratio);
+      this.emitRelocate();
+    } else {
+      await this.renderChapter(target, { ratio });
+    }
   }
 
   async goToCfi(cfi: string): Promise<boolean> {
     if (!cfi) return false;
-    const path = pathFromBaseHref(cfi) ?? (this.chapters.some((c) => c.path === cfi) ? cfi : null);
-    if (!path) return false;
-    const index = this.chapters.findIndex((c) => c.path === path);
-    if (index < 0) return false;
-    await this.renderChapter(index);
-    return true;
+    const quote = decodeBaseQuoteLocator(cfi);
+    if (quote) {
+      const idx = this.chapters.findIndex((chapter) => chapter.path === quote.path);
+      if (idx < 0) return false;
+      if (idx === this.index && this.bodyEl) {
+        if (this.markQuote(quote, 'bzr-base-search-hit')) {
+          this.emitRelocate();
+        }
+        return true;
+      }
+      await this.renderChapter(idx, { focusQuote: quote });
+      return true;
+    }
+    const pos = decodeBasePosLocator(cfi);
+    if (pos) {
+      const idx = this.chapters.findIndex((chapter) => chapter.path === pos.path);
+      if (idx < 0) return false;
+      if (idx === this.index && this.bodyEl) {
+        this.applyScrollRatio(pos.ratio);
+        this.emitRelocate();
+      } else {
+        await this.renderChapter(idx, { ratio: pos.ratio });
+      }
+      return true;
+    }
+    const basePath = pathFromBaseHref(cfi);
+    if (basePath) {
+      const idx = this.chapters.findIndex((chapter) => chapter.path === basePath);
+      if (idx < 0) return false;
+      if (idx === this.index && this.bodyEl) {
+        this.applyScrollRatio(0);
+        this.emitRelocate();
+      } else {
+        await this.renderChapter(idx, { ratio: 0 });
+      }
+      return true;
+    }
+    return false;
   }
 
   async goToHref(href: string): Promise<void> {
-    await this.goToCfi(href);
+    const path = pathFromBaseHref(href);
+    if (path) {
+      await this.goToCfi(href);
+      return;
+    }
+    const idx = this.chapters.findIndex((chapter) => chapter.path === href || chapter.title === href);
+    if (idx >= 0) await this.renderChapter(idx, { ratio: 0 });
   }
 
   async goToChapter(title: string): Promise<boolean> {
-    const index = this.chapters.findIndex((c) => c.title === title);
+    const index = this.chapters.findIndex((chapter) => chapter.title === title);
     if (index < 0) return false;
-    await this.renderChapter(index);
+    if (index === this.index && this.bodyEl) {
+      this.applyScrollRatio(0);
+      this.emitRelocate();
+    } else {
+      await this.renderChapter(index, { ratio: 0 });
+    }
     return true;
   }
+
+  async reload(): Promise<void> {
+    const vaultPath = this.lastBasePath;
+    if (!vaultPath || !this.rootEl) return;
+    const savedPath = this.chapters[this.index]?.path;
+    const savedRatio = this.chapterRatio();
+    let source: string;
+    try {
+      source = await this.app.vault.adapter.read(vaultPath);
+    } catch (error) {
+      this.clearComponent();
+      this.chapters = [];
+      this.hrefs = [];
+      this.index = 0;
+      this.phase = 'error';
+      this.renderState('error', t('base.error.title'), t('base.error.generic', { detail: errorMessage(error) }));
+      return;
+    }
+    const result = resolveBaseBook({
+      source,
+      basePath: vaultPath,
+      vault: this.snapshotVault(),
+    });
+    if (!result.ok) {
+      this.clearComponent();
+      this.chapters = [];
+      this.hrefs = [];
+      this.index = 0;
+      this.phase = 'error';
+      this.renderResolveError(result.error);
+      return;
+    }
+    this.chapters = result.chapters;
+    this.hrefs = this.chapters.map((chapter) => baseHrefOf(chapter.path));
+    if (!this.chapters.length) {
+      this.clearComponent();
+      this.index = 0;
+      this.phase = 'empty';
+      this.renderEmpty();
+      return;
+    }
+    const idx = savedPath ? this.chapters.findIndex((chapter) => chapter.path === savedPath) : -1;
+    await this.renderChapter(idx >= 0 ? idx : 0, { ratio: idx >= 0 ? savedRatio : 0 });
+  }
+
+  private lastBasePath = '';
 
   toc(): FoliateTOCItem[] {
     return this.chapters.map((chapter, index) => ({
@@ -376,32 +702,395 @@ export class BaseBookEngineHost implements ReaderEngine {
     return [];
   }
 
-  async search(): Promise<SearchHit[]> {
-    return [];
+  private async renderedVisibleText(path: string): Promise<string | null> {
+    const doc = this.rootEl?.ownerDocument;
+    if (!doc) return null;
+    let markdown: string;
+    try {
+      markdown = await this.app.vault.adapter.read(path);
+    } catch {
+      return null;
+    }
+    const holder = doc.createElement('div');
+    const component = new Component();
+    component.load();
+    try {
+      await MarkdownRenderer.render(this.app, stripFrontmatter(markdown), holder, path, component);
+    } catch {
+      component.unload();
+      return null;
+    }
+    component.unload();
+    return holder.textContent ?? '';
+  }
+
+  async search(
+    kw: string,
+    opts?: { shouldStop?: () => boolean; chapterOnly?: boolean; index?: number },
+  ): Promise<SearchHit[]> {
+    const needle = kw.trim().toLowerCase();
+    if (!needle) return [];
+    const indices = opts?.chapterOnly
+      ? [opts.index ?? this.index]
+      : this.chapters.map((_, i) => i);
+    const hits: SearchHit[] = [];
+    for (const idx of indices) {
+      if (opts?.shouldStop?.()) return hits;
+      const chapter = this.chapters[idx];
+      if (!chapter) continue;
+      const text = await this.renderedVisibleText(chapter.path);
+      if (!text) continue;
+      if (opts?.shouldStop?.()) return hits;
+      const lower = text.toLowerCase();
+      let from = 0;
+      let perChapter = 0;
+      while (perChapter < 20 && hits.length < 100) {
+        if (opts?.shouldStop?.()) return hits;
+        const pos = lower.indexOf(needle, from);
+        if (pos < 0) break;
+        const end = pos + needle.length;
+        const quote = text.slice(pos, end);
+        const prefix = text.slice(Math.max(0, pos - 30), pos);
+        const suffix = text.slice(end, end + 30);
+        const locator: BaseQuoteLocator = { v: 1, path: chapter.path, quote, prefix, suffix };
+        const pre = text.slice(Math.max(0, pos - 24), pos).replace(/\s+/g, ' ');
+        const post = text.slice(end, end + 24).replace(/\s+/g, ' ');
+        hits.push({
+          cfi: encodeBaseQuoteLocator(locator),
+          excerpt: `${pre}${quote}${post}`,
+        });
+        from = end;
+        perChapter += 1;
+      }
+    }
+    return hits;
   }
 
   clearSearch(): void {
-    /* search lands in a later slice */
+    const body = this.bodyEl;
+    if (body) {
+      for (const mark of Array.from(body.querySelectorAll<HTMLElement>('mark.bzr-base-search-hit'))) {
+        unwrap(mark);
+      }
+      body.normalize();
+    }
+    this.searchMarks = [];
   }
 
-  setAnnotations(_list: HostAnnotation[]): void {
-    /* annotations land in a later slice */
+  private textNodeOffsets(): Array<{ node: Text; start: number; end: number }> {
+    const body = this.bodyEl;
+    if (!body) return [];
+    const doc = body.ownerDocument;
+    const walker = doc.createTreeWalker(body, 4);
+    const out: Array<{ node: Text; start: number; end: number }> = [];
+    let pos = 0;
+    let current = walker.nextNode();
+    while (current) {
+      const node = current as Text;
+      const len = node.data.length;
+      out.push({ node, start: pos, end: pos + len });
+      pos += len;
+      current = walker.nextNode();
+    }
+    return out;
+  }
+
+  private wrapTextRange(
+    start: number,
+    end: number,
+    className: string,
+    cfi?: string,
+    color?: string,
+  ): HTMLElement[] {
+    const body = this.bodyEl;
+    if (!body || end <= start) return [];
+    const doc = body.ownerDocument;
+    const nodes = this.textNodeOffsets();
+    const hits = nodes.filter((item) => item.end > start && item.start < end);
+    const marks: HTMLElement[] = [];
+    for (let i = hits.length - 1; i >= 0; i -= 1) {
+      const item = hits[i]!;
+      const s = Math.max(0, start - item.start);
+      const e = Math.min(item.node.data.length, end - item.start);
+      if (e <= s) continue;
+      const range = doc.createRange();
+      range.setStart(item.node, s);
+      range.setEnd(item.node, e);
+      const mark = doc.createElement('mark');
+      mark.className = className;
+      if (cfi) mark.dataset.bzrCfi = cfi;
+      if (color) mark.style.backgroundColor = color;
+      try {
+        range.surroundContents(mark);
+      } catch {
+        continue;
+      }
+      marks.push(mark);
+    }
+    return marks.reverse();
+  }
+
+  private scrollToEl(el: Element): void {
+    try {
+      (el as HTMLElement).scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    } catch {
+      /* jsdom / older clients */
+    }
+  }
+
+  private scrollToSubpath(subpath: string): boolean {
+    const body = this.bodyEl;
+    if (!body || !subpath) return false;
+    const needle = subpath.trim();
+    if (!needle) return false;
+    let target: Element | null = null;
+    if (needle.startsWith('^')) {
+      const id = needle.slice(1);
+      for (const el of Array.from(body.querySelectorAll<HTMLElement>('[id], [data-block-id]'))) {
+        if (el.id === needle || el.id === id || el.dataset.blockId === id) {
+          target = el;
+          break;
+        }
+      }
+    } else {
+      for (const el of Array.from(body.querySelectorAll<HTMLElement>('[data-heading], h1, h2, h3, h4, h5, h6'))) {
+        const heading = el.dataset.heading ?? el.textContent ?? '';
+        if (heading.trim() === needle || heading.trim().toLowerCase() === needle.toLowerCase()) {
+          target = el;
+          break;
+        }
+      }
+    }
+    if (!target) return false;
+    this.scrollToEl(target);
+    return true;
+  }
+
+  private markQuote(locator: BaseQuoteLocator, className: string): boolean {
+    const body = this.bodyEl;
+    if (!body) return false;
+    const chapter = this.chapters[this.index];
+    if (!chapter || chapter.path !== locator.path) return false;
+    const text = body.textContent ?? '';
+    const found = locateQuote(text, locator);
+    if (!found) return false;
+    const marks = this.wrapTextRange(found.start, found.end, className, encodeBaseQuoteLocator(locator));
+    if (!marks.length) return false;
+    if (className === 'bzr-base-search-hit') this.searchMarks.push(...marks);
+    this.scrollToEl(marks[0]!);
+    return true;
+  }
+
+  private drawAnnotations(): void {
+    const body = this.bodyEl;
+    const chapter = this.chapters[this.index];
+    if (!body || !chapter) return;
+    for (const mark of Array.from(body.querySelectorAll<HTMLElement>('mark.bzr-base-hl'))) {
+      unwrap(mark);
+    }
+    body.normalize();
+    for (const annotation of this.annotations) {
+      const locator = decodeBaseQuoteLocator(annotation.cfiRange);
+      if (!locator || locator.path !== chapter.path) continue;
+      const found = locateQuote(body.textContent ?? '', locator);
+      if (!found) continue;
+      this.wrapTextRange(
+        found.start,
+        found.end,
+        'bzr-base-hl',
+        annotation.cfiRange,
+        annotation.color,
+      );
+    }
+  }
+
+  setAnnotations(list: HostAnnotation[]): void {
+    this.annotations = Array.isArray(list) ? list.slice() : [];
+    this.drawAnnotations();
+  }
+
+  findHighlightAt(cfiRange: string): HTMLElement | null {
+    const body = this.bodyEl;
+    if (!body) return null;
+    return (
+      Array.from(body.querySelectorAll<HTMLElement>('mark.bzr-base-hl')).find(
+        (el) => el.dataset.bzrCfi === cfiRange,
+      ) ?? null
+    );
   }
 
   clearSelection(): void {
-    /* selection lands in a later slice */
+    const sel = this.rootEl?.ownerDocument.getSelection?.();
+    sel?.removeAllRanges?.();
+  }
+
+  private emitSelection(release: boolean): void {
+    const root = this.rootEl;
+    const body = this.bodyEl;
+    const chapter = this.chapters[this.index];
+    if (!root || !body || !chapter) return;
+    const doc = root.ownerDocument;
+    const sel = doc.getSelection?.();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      if (release) this.opts?.onSelect?.(null, { release });
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!body.contains(range.commonAncestorContainer)) {
+      if (release) this.opts?.onSelect?.(null, { release });
+      return;
+    }
+    const text = range.toString();
+    if (!text.trim()) {
+      if (release) this.opts?.onSelect?.(null, { release });
+      return;
+    }
+    const bodyText = body.textContent ?? '';
+    const pre = doc.createRange();
+    pre.selectNodeContents(body);
+    try {
+      pre.setEnd(range.startContainer, range.startOffset);
+    } catch {
+      if (release) this.opts?.onSelect?.(null, { release });
+      return;
+    }
+    const start = pre.toString().length;
+    const upto = doc.createRange();
+    upto.selectNodeContents(body);
+    try {
+      upto.setEnd(range.endContainer, range.endOffset);
+    } catch {
+      if (release) this.opts?.onSelect?.(null, { release });
+      return;
+    }
+    const end = upto.toString().length;
+    const quote = bodyText.slice(start, end);
+    const locator: BaseQuoteLocator = {
+      v: 1,
+      path: chapter.path,
+      quote,
+      prefix: bodyText.slice(Math.max(0, start - 30), start),
+      suffix: bodyText.slice(end, end + 30),
+    };
+    const rect =
+      typeof range.getBoundingClientRect === 'function'
+        ? range.getBoundingClientRect()
+        : { left: 0, top: 0, width: 0, height: 0 };
+    const anchor = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    const info: SelectionInfo = {
+      text: quote,
+      cfiRange: encodeBaseQuoteLocator(locator),
+      chapterIndex: this.index,
+      anchor,
+      bounds: anchor,
+    };
+    this.opts?.onSelect?.(info, { release });
+  }
+
+  async highlightQuery(kw: string, locator?: string): Promise<void> {
+    if (locator) {
+      const quote = decodeBaseQuoteLocator(locator);
+      if (quote) {
+        if (
+          quote.path === this.chapters[this.index]?.path &&
+          this.bodyEl?.querySelector('mark.bzr-base-search-hit')
+        ) {
+          return;
+        }
+        this.clearSearch();
+        await this.goToCfi(locator);
+        return;
+      }
+    }
+    const needle = kw.trim().toLowerCase();
+    if (!needle) return;
+    this.clearSearch();
+    const body = this.bodyEl;
+    if (!body) return;
+    const text = body.textContent ?? '';
+    const idx = text.toLowerCase().indexOf(needle);
+    if (idx < 0) return;
+    const quote = text.slice(idx, idx + kw.length);
+    const locatorObj: BaseQuoteLocator = {
+      v: 1,
+      path: this.chapters[this.index]?.path ?? '',
+      quote,
+      prefix: text.slice(Math.max(0, idx - 30), idx),
+      suffix: text.slice(idx + quote.length, idx + quote.length + 30),
+    };
+    this.markQuote(locatorObj, 'bzr-base-search-hit');
+  }
+
+  private async handleInternalLink(href: string): Promise<void> {
+    const chapter = this.chapters[this.index];
+    if (!chapter) return;
+    let raw = href;
+    try {
+      raw = decodeURIComponent(href);
+    } catch {
+      /* keep raw */
+    }
+    const hash = raw.indexOf('#');
+    const target = hash >= 0 ? raw.slice(0, hash) : raw;
+    const subpath = hash >= 0 ? raw.slice(hash + 1) : '';
+    const sourcePath = chapter.path;
+    let targetPath = '';
+    if (!target) {
+      targetPath = sourcePath;
+    } else {
+      const dest = this.app.metadataCache?.getFirstLinkpathDest?.(target, sourcePath);
+      if (dest?.path) targetPath = dest.path;
+      if (!targetPath) {
+        const direct = this.chapters.find(
+          (item) =>
+            item.path === target ||
+            item.path === `${target}.md` ||
+            item.title === target ||
+            item.path.replace(/\.md$/i, '').split('/').pop() === target,
+        );
+        if (direct) targetPath = direct.path;
+      }
+    }
+    if (!targetPath) {
+      await this.app.workspace?.openLinkText?.(raw, sourcePath, true);
+      return;
+    }
+    const idx = this.chapters.findIndex((item) => item.path === targetPath);
+    if (idx >= 0) {
+      if (idx === this.index && this.bodyEl) {
+        if (subpath) this.scrollToSubpath(subpath);
+        this.emitRelocate();
+      } else {
+        await this.renderChapter(idx, { subpath: subpath || undefined });
+      }
+      return;
+    }
+    await this.app.workspace?.openLinkText?.(raw, sourcePath, true);
+  }
+
+  async pulseAt(cfi: string): Promise<void> {
+    if (!cfi) return;
+    const quote = decodeBaseQuoteLocator(cfi);
+    if (quote) {
+      const idx = this.chapters.findIndex((chapter) => chapter.path === quote.path);
+      if (idx < 0) return;
+      if (idx !== this.index || !this.bodyEl) {
+        await this.renderChapter(idx, { focusQuote: quote });
+        return;
+      }
+      this.markQuote(quote, 'bzr-base-search-hit');
+      return;
+    }
+    await this.goToCfi(cfi);
   }
 
   refreshTheme(): void {
-    /* reading style lands in a later slice */
+    this.applyReadingStyle();
   }
 
-  applyPrefs(_prefs: ReaderPrefs): void {
-    /* reading style lands in a later slice */
-  }
-
-  async pulseAt(_cfi: string): Promise<void> {
-    /* pulse lands with navigation */
+  applyPrefs(prefs: ReaderPrefs): void {
+    this.prefs = prefs;
+    this.applyReadingStyle();
   }
 
   setViewportWidth(_width: number, _left = 0): void {
@@ -412,15 +1101,21 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.destroyed = true;
     this.renderSeq += 1;
     this.clearComponent();
+    this.detachRootListeners(this.rootEl);
     const container = this.container;
     if (container) container.replaceChildren();
     this.container = null;
     this.rootEl = null;
+    this.titleEl = null;
     this.bodyEl = null;
     this.opts = null;
+    this.prefs = null;
     this.chapters = [];
     this.hrefs = [];
     this.index = 0;
     this.phase = 'idle';
+    this.annotations = [];
+    this.searchMarks = [];
+    this.lastBasePath = '';
   }
 }

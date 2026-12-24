@@ -2391,6 +2391,8 @@ export const ZH = {
   'island.tonight.open': '开一本',
   'island.tonight.compactSub': '{n} 本读到一半',
   'island.err.noSelection': '还没有选中的文字',
+  'base.action.refresh': '刷新目录与正文',
+  'notice.base.unsupported': 'base 书暂不支持该功能（TTS、AI 问答、导出、统计等将在后续版本提供）。',
   'notice.missing.baseUnsupported': 'base 书不能从库外文件重新定位：请把 .base 文件放回笔记库。',
   'base.error.title': '无法打开 base 书',
   'base.error.parse': '解析 .base 文件失败：{detail}',

@@ -1,0 +1,534 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Component, MarkdownRenderer, type App } from 'obsidian';
+import { BaseBookEngineHost } from '../src/engine/base/host';
+import { DEFAULT_PREFS } from '../src/data/prefs';
+import { baseHrefOf, type BaseVaultFile } from '../src/data/base-book';
+import {
+  decodeBasePosLocator,
+  decodeBaseQuoteLocator,
+  encodeBasePosLocator,
+  encodeBaseQuoteLocator,
+} from '../src/data/base-locator';
+
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderSimple(markdown: string): string {
+  const body = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  return body
+    .split(/\r?\n/)
+    .map((line) => {
+      if (!line.trim()) return '';
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading) {
+        const text = heading[2]!;
+        return `<h2 data-heading="${esc(text)}">${esc(text)}</h2>`;
+      }
+      if (line.startsWith('> [!note] ')) {
+        return `<div class="callout"><div class="callout-title">${esc(line.slice(9))}</div></div>`;
+      }
+      if (line.startsWith('^')) {
+        return `<p id="${esc(line.slice(1))}">${esc(line)}</p>`;
+      }
+      let html = esc(line).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
+        const [target, label] = inner.split('|');
+        return `<a class="internal-link" data-href="${esc(target ?? '')}" href="${esc(target ?? '')}">${esc(label ?? target ?? '')}</a>`;
+      });
+      return `<p>${html}</p>`;
+    })
+    .join('');
+}
+
+type AppExtra = {
+  props?: Record<string, Record<string, unknown>>;
+  cacheExtra?: Record<string, { tags?: Array<{ tag: string }>; links?: Array<{ link: string }> }>;
+  dests?: Record<string, string>;
+  workspace?: { openLinkText?: ReturnType<typeof vi.fn> };
+};
+
+function makeApp(files: Record<string, string>, extra: AppExtra = {}): App {
+  const list = (): Array<{ path: string; stat: { size: number; mtime: number; ctime: number } }> =>
+    Object.keys(files).map((path) => ({
+      path,
+      stat: { size: files[path]!.length, mtime: 1000, ctime: 1000 },
+    }));
+  const adapter = {
+    async read(path: string): Promise<string> {
+      if (!(path in files)) throw new Error(`ENOENT ${path}`);
+      return files[path]!;
+    },
+  };
+  const vault = {
+    adapter,
+    getFiles: () => list(),
+    getMarkdownFiles: () => list().filter((f) => f.path.endsWith('.md')),
+    getAbstractFileByPath: (path: string) => list().find((f) => f.path === path) ?? null,
+    read: async (file: { path: string }) => files[file.path] ?? '',
+  };
+  const metadataCache = {
+    getFileCache: (file: { path: string }) => ({
+      frontmatter: extra.props?.[file.path] ?? {},
+      ...(extra.cacheExtra?.[file.path] ?? {}),
+    }),
+    getFirstLinkpathDest: (link: string) =>
+      extra.dests?.[link] ? { path: extra.dests[link]! } : null,
+  };
+  const workspace = { openLinkText: extra.workspace?.openLinkText ?? vi.fn() };
+  return { vault, metadataCache, workspace } as unknown as App;
+}
+
+function mountOpts(over: Record<string, unknown> = {}) {
+  return { prefs: DEFAULT_PREFS, onReady: vi.fn(), ...over };
+}
+
+function setViewport(root: HTMLElement, clientHeight = 100, scrollHeight = 400): void {
+  let top = 0;
+  Object.defineProperty(root, 'clientHeight', { configurable: true, get: () => clientHeight });
+  Object.defineProperty(root, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+  Object.defineProperty(root, 'scrollTop', {
+    configurable: true,
+    get: () => top,
+    set: (value: number) => {
+      top = Number(value) || 0;
+    },
+  });
+}
+
+const ALL_BOOKS = `
+filters:
+  and:
+    - file.inFolder("Books")
+views:
+  - type: table
+    name: 全部
+`;
+
+let renderSpy: ReturnType<typeof vi.spyOn>;
+let container: HTMLElement;
+let scrollSpy: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  renderSpy = vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async (_app, md, el) => {
+    (el as HTMLElement).innerHTML = renderSimple(md);
+  });
+  scrollSpy = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    writable: true,
+    value: scrollSpy,
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  container.remove();
+});
+
+describe('base 书引擎 · 导航、进度与恢复（04）', () => {
+  it('目录跳转、按屏滚动、章节连续翻页与进度 cfi 计算', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'One body',
+      'Books/two.md': 'Two body',
+      'Books/three.md': 'Three body',
+    });
+    const onRelocate = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root, 100, 400);
+    await host.start();
+
+    let info = onRelocate.mock.calls.at(-1)![0];
+    expect(decodeBasePosLocator(info.cfi)).toEqual({ v: 1, path: 'Books/one.md', ratio: 0 });
+    expect(info.percent).toBe(0);
+
+    await host.next();
+    expect(root.scrollTop).toBe(90);
+    info = onRelocate.mock.calls.at(-1)![0];
+    expect(info.percent).toBeCloseTo(0.1);
+    expect(info.chapterHref).toBe(baseHrefOf('Books/one.md'));
+
+    root.scrollTop = 300;
+    root.dispatchEvent(new Event('scroll'));
+    info = onRelocate.mock.calls.at(-1)![0];
+    expect(info.percent).toBeCloseTo(1 / 3);
+
+    await host.next();
+    expect(host.currentChapterTitle()).toBe('three');
+    expect(root.scrollTop).toBe(0);
+    expect(onRelocate.mock.calls.at(-1)![0].percent).toBeCloseTo(1 / 3);
+
+    await host.prev();
+    expect(host.currentChapterTitle()).toBe('one');
+    expect(root.scrollTop).toBe(300);
+    expect(onRelocate.mock.calls.at(-1)![0].percent).toBeCloseTo(1 / 3);
+
+    await host.goToPercent(0.5);
+    expect(host.currentChapterTitle()).toBe('three');
+    expect(root.scrollTop).toBe(150);
+    expect(onRelocate.mock.calls.at(-1)![0].percent).toBeCloseTo(0.5);
+
+    await host.goToHref(baseHrefOf('Books/three.md'));
+    expect(host.currentChapterTitle()).toBe('three');
+    expect(root.scrollTop).toBe(0);
+    expect(onRelocate.mock.calls.at(-1)![0].chapterHref).toBe(baseHrefOf('Books/three.md'));
+  });
+
+  it('重新打开按笔记路径恢复位置：目录顺序变化仍能回到目标；笔记移除回第一篇', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'One',
+      'Books/two.md': 'Two',
+      'Books/three.md': 'Three',
+    };
+    const app = makeApp(files);
+    const cfi = encodeBasePosLocator({ v: 1, path: 'Books/two.md', ratio: 0.5 });
+
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root);
+    await host.start(cfi, 0.1);
+    expect(host.currentChapterTitle()).toBe('two');
+    expect(root.scrollTop).toBe(150);
+    await host.destroy();
+
+    // 目录顺序变化：新笔记排在前面
+    files['Books/00.md'] = 'Zero';
+    const host2 = new BaseBookEngineHost(app);
+    await host2.mount(container, 'Books/index.base', mountOpts() as never);
+    const root2 = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root2);
+    await host2.start(cfi, 0.1);
+    expect(host2.toc().map((x) => x.label)).toEqual(['00', 'one', 'three', 'two']);
+    expect(host2.currentChapterTitle()).toBe('two');
+    expect(root2.scrollTop).toBe(150);
+    await host2.destroy();
+
+    // 笔记被移出目录：回到第一篇
+    const gone = encodeBasePosLocator({ v: 1, path: 'Books/two.md', ratio: 0.5 });
+    delete files['Books/two.md'];
+    const host3 = new BaseBookEngineHost(app);
+    await host3.mount(container, 'Books/index.base', mountOpts() as never);
+    await host3.start(gone, 0);
+    expect(host3.currentChapterTitle()).toBe('00');
+  });
+
+  it('空目录 start 不报错且不产生进度回调；销毁后滚动不再回调', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Other/x.md': 'X',
+    });
+    const onRelocate = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
+    await host.start();
+    expect(onRelocate).not.toHaveBeenCalled();
+    await host.destroy();
+
+    const app2 = makeApp({ 'Books/index.base': ALL_BOOKS, 'Books/one.md': 'One' });
+    const onRelocate2 = vi.fn();
+    const host2 = new BaseBookEngineHost(app2);
+    await host2.mount(container, 'Books/index.base', mountOpts({ onRelocate: onRelocate2 }) as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root);
+    await host2.start();
+    await host2.destroy();
+    const before = onRelocate2.mock.calls.length;
+    root.dispatchEvent(new Event('scroll'));
+    expect(onRelocate2.mock.calls.length).toBe(before);
+  });
+});
+
+describe('base 书引擎 · 书内/书外链接（05）', () => {
+  it('书内链接切章，带标题定位；自身标题在当前章定位不重渲染；书外与未知链接交给 Obsidian', async () => {
+    const openLinkText = vi.fn();
+    const app = makeApp(
+      {
+        'Books/index.base': ALL_BOOKS,
+        'Books/a.md': '# Heading\n\n[[b]]\n[[b#Heading]]\n[[#Heading]]\n[[Other/out]]\n[[Missing]]',
+        'Books/b.md': '# Heading\n\nBody B',
+        'Other/out.md': 'Out',
+      },
+      {
+        dests: { 'Other/out': 'Other/out.md' },
+        workspace: { openLinkText },
+      },
+    );
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    await host.start();
+
+    const clickHref = (href: string): void => {
+      const link = container.querySelector<HTMLElement>(`a[data-href="${href}"]`);
+      expect(link, `missing link ${href}`).toBeTruthy();
+      link!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    };
+    const flush = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    // 同一篇笔记内标题链接：不重新渲染
+    renderSpy.mockClear();
+    scrollSpy.mockClear();
+    clickHref('#Heading');
+    await flush();
+    expect(renderSpy).not.toHaveBeenCalled();
+    expect(scrollSpy.mock.contexts.some((c) => (c as HTMLElement).dataset?.heading === 'Heading')).toBe(true);
+
+    // 书内其他笔记 + 标题
+    clickHref('b#Heading');
+    await flush();
+    expect(host.currentChapterTitle()).toBe('b');
+    expect(scrollSpy.mock.contexts.some((c) => (c as HTMLElement).dataset?.heading === 'Heading')).toBe(true);
+
+    // 书外笔记
+    await host.goToHref(baseHrefOf('Books/a.md'));
+    clickHref('Other/out');
+    await flush();
+    expect(openLinkText).toHaveBeenCalledWith('Other/out', 'Books/a.md', true);
+    expect(host.currentChapterTitle()).toBe('a');
+
+    // 未知目标不崩溃
+    clickHref('Missing');
+    await flush();
+    expect(openLinkText).toHaveBeenCalledWith('Missing', 'Books/a.md', true);
+    expect(host.currentChapterTitle()).toBe('a');
+  });
+});
+
+describe('base 书引擎 · 排版与主题（06）', () => {
+  it('应用字体/字号/行距/页边距/对齐偏好，applyPrefs 即时生效，refreshTheme 恢复变量', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '> [!note] 提示\n\n公式 $x^2$',
+    });
+    const prefs = {
+      ...DEFAULT_PREFS,
+      fontSize: 24,
+      lineHeight: 1.7,
+      margin: 48,
+      fontFamily: 'serif' as const,
+      align: 'left' as const,
+    };
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ prefs }) as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('24px');
+    expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('1.7');
+    expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('48px');
+    expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('left');
+    expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('Songti');
+
+    host.applyPrefs({ ...prefs, fontSize: 30, lineHeight: 2, margin: 12, fontFamily: 'sans', align: 'justify' });
+    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
+    expect(root.style.getPropertyValue('--bzr-base-line-height')).toBe('2');
+    expect(root.style.getPropertyValue('--bzr-base-page-margin')).toBe('12px');
+    expect(root.style.getPropertyValue('--bzr-base-text-align')).toBe('justify');
+    expect(root.style.getPropertyValue('--bzr-base-font-family')).toContain('PingFang');
+
+    root.style.removeProperty('--bzr-base-font-size');
+    host.refreshTheme();
+    expect(root.style.getPropertyValue('--bzr-base-font-size')).toBe('30px');
+
+    // Obsidian 渲染的 callout 与数学内容保留
+    expect(root.querySelector('.callout')).toBeTruthy();
+    expect(root.textContent).toContain('$x^2$');
+  });
+});
+
+describe('base 书引擎 · 标注、高亮与书签（07）', () => {
+  it('划词回调返回路径+文字+上下文定位串；按定位串绘制、点击回调、缺失文字保留不崩溃', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'alpha needle omega',
+      'Books/two.md': 'needle old needle omega',
+    });
+    const onSelect = vi.fn();
+    const onAnnotTap = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onSelect, onAnnotTap }) as never);
+
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const textNode = body.querySelector('p')!.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 6);
+    range.setEnd(textNode, 12);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+    expect(onSelect).toHaveBeenCalled();
+    const info = onSelect.mock.calls.at(-1)![0];
+    expect(info.text).toBe('needle');
+    const loc = decodeBaseQuoteLocator(info.cfiRange)!;
+    expect(loc.path).toBe('Books/one.md');
+    expect(loc.quote).toBe('needle');
+    expect(loc.prefix).toContain('alpha ');
+    expect(loc.suffix).toContain(' omega');
+
+    host.setAnnotations([{ cfiRange: info.cfiRange, color: 'rgb(255, 230, 0)' }]);
+    const mark = container.querySelector<HTMLElement>('mark.bzr-base-hl')!;
+    expect(mark).toBeTruthy();
+    expect(mark.textContent).toBe('needle');
+    expect(mark.style.backgroundColor).toBe('rgb(255, 230, 0)');
+    mark.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(onAnnotTap).toHaveBeenCalledWith(expect.objectContaining({ cfiRange: info.cfiRange }));
+
+    // 切到第二篇（同词多次出现）按上下文定位到第二个
+    await host.goToHref(baseHrefOf('Books/two.md'));
+    const contextLoc = encodeBaseQuoteLocator({
+      v: 1,
+      path: 'Books/two.md',
+      quote: 'needle',
+      prefix: 'old ',
+      suffix: ' omega',
+    });
+    host.setAnnotations([{ cfiRange: contextLoc }]);
+    const marks = container.querySelectorAll<HTMLElement>('mark.bzr-base-hl');
+    expect(marks.length).toBe(1);
+    expect(marks[0]!.nextSibling?.textContent ?? '').toContain(' omega');
+
+    // 原文已不存在：条目保留但无内联 mark，不崩溃；其他路径的标注不画到当前章
+    host.setAnnotations([
+      { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/two.md', quote: 'gone', prefix: '', suffix: '' }) },
+      { cfiRange: encodeBaseQuoteLocator({ v: 1, path: 'Books/one.md', quote: 'needle', prefix: '', suffix: '' }) },
+    ]);
+    expect(container.querySelectorAll('mark.bzr-base-hl').length).toBe(0);
+    expect(host.currentChapterTitle()).toBe('two');
+  });
+
+  it('进度定位串可作书签跳回对应笔记与比例', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'One',
+      'Books/two.md': 'Two',
+      'Books/three.md': 'Three',
+    });
+    const cfi = encodeBasePosLocator({ v: 1, path: 'Books/three.md', ratio: 0.25 });
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root);
+    await host.start();
+    expect(await host.goToCfi(cfi)).toBe(true);
+    expect(host.currentChapterTitle()).toBe('three');
+    expect(root.scrollTop).toBe(75);
+  });
+});
+
+describe('base 书引擎 · 书内全文搜索（08）', () => {
+  it('只匹配渲染后可见文本、忽略大小写、按章给片段；支持限定当前章、编辑后更新与清除高亮', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '---\ntitle: Secret\n---\n# 标题\n\n正文 **关键词** 与 Hello\n\n> [!note] 提示\n> callout body',
+      'Books/two.md': '第二次关键词 出现',
+      'Other/skip.md': '关键词 库外',
+    };
+    const app = makeApp(files);
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    await host.start();
+
+    const hits = await host.search('关键词');
+    expect(hits.length).toBe(2);
+    expect(hits.some((h) => h.excerpt.includes('关键词'))).toBe(true);
+    expect(hits.every((h) => h.cfi.startsWith('baseloc:'))).toBe(true);
+    expect(decodeBaseQuoteLocator(hits[0]!.cfi)?.path).toBe('Books/one.md');
+
+    // frontmatter 与 Markdown 语法不可见，不匹配
+    expect(await host.search('Secret')).toEqual([]);
+    expect(await host.search('**')).toEqual([]);
+    // 忽略大小写；可见的标签/callout 标题可搜
+    expect((await host.search('hello')).length).toBe(1);
+    expect((await host.search('提示')).length).toBe(1);
+
+    const onlyTwo = await host.search('关键词', { chapterOnly: true, index: 1 });
+    expect(onlyTwo.length).toBe(1);
+    expect(decodeBaseQuoteLocator(onlyTwo[0]!.cfi)?.path).toBe('Books/two.md');
+
+    // 点击结果跳章并定位；清除搜索恢复正文
+    await host.goToCfi(onlyTwo[0]!.cfi);
+    expect(host.currentChapterTitle()).toBe('two');
+    expect(container.querySelector('mark.bzr-base-search-hit')?.textContent).toBe('关键词');
+    host.clearSearch();
+    expect(container.querySelector('mark.bzr-base-search-hit')).toBeNull();
+    expect(container.querySelector('.bzr-base-chapter-body')?.textContent).toContain('关键词');
+
+    // 笔记被编辑后新搜索看到更新内容
+    files['Books/one.md'] = '更新后的正文';
+    expect(await host.search('更新后的正文')).toHaveLength(1);
+    expect(await host.search('不存在的内容')).toEqual([]);
+  });
+});
+
+describe('base 书引擎 · 手动刷新（09）', () => {
+  it('刷新更新目录并保留仍在目录中的当前笔记与比例；更新正文；目录移除回第一篇', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': `
+filters:
+  and:
+    - file.inFolder("Books")
+    - file.name != "later.md"
+views:
+  - type: table
+`,
+      'Books/one.md': 'One body',
+      'Books/two.md': 'Two old',
+      'Books/later.md': 'Later body',
+    };
+    const app = makeApp(files);
+    const onRelocate = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
+    const root = container.querySelector<HTMLElement>('.bzr-base-book')!;
+    setViewport(root);
+    await host.start();
+    expect(host.toc().map((x) => x.label)).toEqual(['one', 'two']);
+    await host.goToHref(baseHrefOf('Books/two.md'));
+    root.scrollTop = 150;
+
+    // 目录新增 later；当前笔记正文更新
+    files['Books/index.base'] = ALL_BOOKS;
+    files['Books/two.md'] = 'Two new content';
+    await host.reload();
+    expect(host.toc().map((x) => x.label)).toEqual(['later', 'one', 'two']);
+    expect(host.currentChapterTitle()).toBe('two');
+    expect(container.querySelector('.bzr-base-chapter-body')?.textContent).toContain('Two new content');
+    expect(root.scrollTop).toBe(150);
+    expect(onRelocate.mock.calls.at(-1)![0].percent).toBeCloseTo((2 + 0.5) / 3);
+
+    // 当前笔记被移出目录 → 回第一篇
+    files['Books/index.base'] = `
+filters:
+  and:
+    - file.inFolder("Books")
+    - file.name == "one.md"
+views:
+  - type: table
+`;
+    await host.reload();
+    expect(host.toc().map((x) => x.label)).toEqual(['one']);
+    expect(host.currentChapterTitle()).toBe('one');
+    expect(root.scrollTop).toBe(0);
+
+    // 刷新出错：明确错误且不保留旧目录/旧正文；修复后可恢复
+    files['Books/index.base'] = 'views: [\n';
+    await host.reload();
+    expect(host.toc()).toEqual([]);
+    expect(container.querySelector('.bzr-base-state.is-error')).toBeTruthy();
+    expect(container.textContent).not.toContain('One body');
+    files['Books/index.base'] = ALL_BOOKS;
+    await host.reload();
+    expect(host.toc().map((x) => x.label)).toEqual(['later', 'one', 'two']);
+    expect(container.querySelector('.bzr-base-state.is-error')).toBeNull();
+    expect(host.currentChapterTitle()).toBe('later');
+  });
+});

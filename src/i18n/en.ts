@@ -2271,4 +2271,8 @@ export const EN: Record<MsgKey, string> = {
   'base.empty.desc': 'The first view of this .base file matches no Markdown notes in the vault.',
   'notice.missing.baseUnsupported': '[TODO] notice.missing.baseUnsupported',
   'base.error.chapter': '[TODO] base.error.chapter {title} {detail}',
+  'base.empty.title': '[TODO] base.empty.title',
+  'base.empty.desc': '[TODO] base.empty.desc',
+  'base.action.refresh': '[TODO] base.action.refresh',
+  'notice.base.unsupported': '[TODO] notice.base.unsupported',
 };

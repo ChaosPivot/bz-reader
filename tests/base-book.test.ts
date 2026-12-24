@@ -196,3 +196,189 @@ describe('stripFrontmatter', () => {
     expect(stripFrontmatter('Body\n---\nMore')).toBe('Body\n---\nMore');
   });
 });
+
+describe('resolveBaseBook · 完整过滤、公式、日期与排序（02/03）', () => {
+  it('公式惰性求值：if / list.join.containsAny / split.replace 与日期比较', () => {
+    const source = `
+filters:
+  and:
+    - formula.已读 == "未读"
+    - formula.参考类 != true
+    - file.mtime > "2026-08-26"
+formulas:
+  来源: file.folder.split("/")[1].replace(/^[A-Za-z0-9]+-/, "")
+  已读: if(所属项目, "已读", "未读")
+  参考类: if(知识节点, list(知识节点).join(" ").containsAny("公文写作"), false)
+views:
+  - type: table
+    name: 待整理
+`;
+    const snapshot = vault([
+      file('200-文献笔记/2A0-手工录入/a.md', {}, { mtime: Date.UTC(2026, 8, 1) }),
+      file('200-文献笔记/2A0-手工录入/b.md', { 所属项目: '[[项目]]' }, { mtime: Date.UTC(2026, 8, 2) }),
+      file('200-文献笔记/2A0-手工录入/c.md', { 知识节点: ['[[公文写作]]'] }, { mtime: Date.UTC(2026, 8, 3) }),
+      file('200-文献笔记/2B0-摘录/d.md', { 知识节点: '[[其他]]' }, { mtime: Date.UTC(2026, 8, 4) }),
+      file('200-文献笔记/2A0-手工录入/e.md', {}, { mtime: Date.UTC(2026, 7, 1) }),
+    ]);
+
+    const result = resolveBaseBook({ source, basePath: '200-文献笔记/200-文献笔记.base', vault: snapshot });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.chapters.map((c) => c.path)).toEqual([
+      '200-文献笔记/2A0-手工录入/a.md',
+      '200-文献笔记/2B0-摘录/d.md',
+    ]);
+  });
+
+  it('date/today/number/format 与 this.file 可用', () => {
+    const source = `
+filters:
+  and:
+    - date(辑录时间).format("yyyy-MM-dd") == "2026-09-01"
+    - today().format("yyyy-MM-dd") == "2026-12-20"
+    - number(评分) == 12
+    - this.file.basename == "1701-日程"
+formulas:
+  来源: file.basename
+views:
+  - type: table
+    name: 清单
+`;
+    const snapshot = vault([file('Notes/item.md', { 辑录时间: '2026-09-01T09:00:00', 评分: '12' })]);
+
+    const result = resolveBaseBook({ source, basePath: '1701-日程.base', vault: snapshot });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.chapters.map((c) => c.path)).toEqual(['Notes/item.md']);
+  });
+
+  it('未知公式或公式运行时错误返回 formula 阶段错误与属性名', () => {
+    const source = `
+filters:
+  and:
+    - formula.不存在 == 1
+views:
+  - type: table
+`;
+    const result = resolveBaseBook({ source, basePath: 'index.base', vault: vault([file('a.md')]) });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.stage).toBe('formula');
+    expect(result.error.property).toBe('formula.不存在');
+  });
+
+  it('多键排序、升降序、limit 与稳定缺失值规则；布局配置被忽略', () => {
+    const source = `
+filters:
+  and: []
+views:
+  - type: table
+    name: 书架
+    groupBy:
+      property: formula.category
+      direction: ASC
+    order: [formula.title, file.name]
+    columnSize: { file.name: 200 }
+    markers: number
+    sort:
+      - property: 评分
+        direction: DESC
+      - property: file.name
+        direction: ASC
+    limit: 2
+`;
+    const snapshot = vault([
+      file('b.md', { 评分: 2 }),
+      file('a.md', { 评分: 2 }),
+      file('c.md', { 评分: 5 }),
+      file('d.md', {}),
+    ]);
+    const result = resolveBaseBook({ source, basePath: 'index.base', vault: snapshot });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.chapters.map((c) => c.path)).toEqual(['c.md', 'a.md']);
+  });
+
+  it('缺失值排在最后且不因方向翻转；相同值保持原顺序', () => {
+    const source = (dir: 'ASC' | 'DESC') => `
+views:
+  - type: table
+    sort:
+      - property: 评分
+        direction: ${dir}
+`;
+    const snapshot = vault([file('x.md', { 评分: 5 }), file('y.md', {}), file('z.md', { 评分: 1 }), file('w.md', { 评分: 1 })]);
+    const asc = resolveBaseBook({ source: source('ASC'), basePath: 'index.base', vault: snapshot });
+    expect(asc.ok && asc.chapters.map((c) => c.path)).toEqual(['w.md', 'z.md', 'x.md', 'y.md']);
+    const desc = resolveBaseBook({ source: source('DESC'), basePath: 'index.base', vault: snapshot });
+    expect(desc.ok && desc.chapters.map((c) => c.path)).toEqual(['x.md', 'w.md', 'z.md', 'y.md']);
+  });
+
+  it('接受 200-文献笔记.base 第一 view 的过滤、公式、多键排序与布局样例', () => {
+    const source = `
+filters:
+  and:
+    - file.folder.startsWith("200-文献笔记")
+    - file.basename != "200-文献笔记"
+    - not:
+        - file.folder.startsWith("200-文献笔记/2D0-图书笔记")
+formulas:
+  来源: file.folder.split("/")[1].replace(/^[A-Za-z0-9]+-/, "")
+  已读: if(所属项目, "已读", "未读")
+  参考类: if(知识节点, list(知识节点).join(" ").containsAny("公文写作"), false)
+views:
+  - type: table
+    name: 待整理
+    filters:
+      and:
+        - formula.已读 == "未读"
+        - formula.参考类 != true
+        - file.mtime > "2026-08-26"
+    order:
+      - file.name
+      - formula.来源
+      - file.ctime
+    sort:
+      - property: file.ctime
+        direction: DESC
+      - property: file.name
+        direction: DESC
+      - property: formula.来源
+        direction: ASC
+      - property: 辑录时间
+        direction: ASC
+    columnSize:
+      file.mtime: 147
+      file.name: 825
+`;
+    const snapshot = vault([
+      file('200-文献笔记/2B0-摘录/beta.md', { 辑录时间: '2026-09-02' }, { ctime: 2000, mtime: Date.UTC(2026, 8, 10) }),
+      file('200-文献笔记/2A0-手工录入/alpha.md', {}, { ctime: 2000, mtime: Date.UTC(2026, 8, 1) }),
+      file('200-文献笔记/2A0-手工录入/gamma.md', { 知识节点: ['[[公文写作]]'] }, { ctime: 3000, mtime: Date.UTC(2026, 8, 12) }),
+      file('200-文献笔记/2A0-手工录入/delta.md', { 所属项目: '[[项目]]' }, { ctime: 4000, mtime: Date.UTC(2026, 8, 13) }),
+      file('200-文献笔记/2D0-图书笔记/old.md', {}, { ctime: 5000, mtime: Date.UTC(2026, 8, 20) }),
+      file('200-文献笔记/2A0-手工录入/old.md', {}, { ctime: 1000, mtime: Date.UTC(2026, 7, 1) }),
+    ]);
+    const result = resolveBaseBook({
+      source,
+      basePath: '200-文献笔记/200-文献笔记.base',
+      vault: { ...snapshot, now: Date.UTC(2026, 11, 20) },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // ctime 相同（2000）：file.name DESC → beta 在 alpha 前
+    expect(result.chapters.map((c) => c.path)).toEqual([
+      '200-文献笔记/2B0-摘录/beta.md',
+      '200-文献笔记/2A0-手工录入/alpha.md',
+    ]);
+  });
+
+  it('sort 结构非法返回 structure 错误', () => {
+    const source = "views:\n  - type: table\n    sort: nope\n";
+    const result = resolveBaseBook({ source, basePath: 'index.base', vault: vault([]) });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.stage).toBe('structure');
+  });
+});

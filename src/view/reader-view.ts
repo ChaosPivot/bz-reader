@@ -1753,6 +1753,7 @@ export class ReaderView extends ItemView {
       clipNote: () => this.onClipAction('clipNote'),
       clipPanel: () => this.onClipAction('clipPanel'),
       clipSummary: () => this.onClipAction('clipSummary'),
+      refresh: () => void this.reloadBaseBook(),
     };
     const spec = headerActionsFor(
       mobile,
@@ -1765,6 +1766,8 @@ export class ReaderView extends ItemView {
       !!this.clipSnap,
       /* 漫画：前三颗换成 排版 / 缩略图 / 书签；搜索、朗读这些不出现 */
       !!this.host.isManga,
+      /* base 书：只留阅读器已实现入口，其余暂不支持 */
+      !!this.host.isBase,
     ).map((id) => ({
       ...headerActionSpec(id),
       run: run[id],
@@ -2319,6 +2322,7 @@ export class ReaderView extends ItemView {
       clipNote: () => this.onClipAction('clipNote'),
       clipPanel: () => this.onClipAction('clipPanel'),
       clipSummary: () => this.onClipAction('clipSummary'),
+      refresh: () => void this.reloadBaseBook(),
     };
     /* 三个会变的标题（并排 / 朗读 / 沉浸）说的是「点了会怎样」：
        开着的时候应该是「关闭 / 停止 / 退出」，不是图标名。
@@ -2339,6 +2343,7 @@ export class ReaderView extends ItemView {
       this.host.isPdf,
       !!this.clipSnap,
       !!this.host.isManga,
+      !!this.host.isBase,
     )) {
       /* 剪藏三颗按「这一章能不能用」再筛一遍：底条时代它们按需显隐，
          搬进菜单后不筛的话「剪藏笔记」会在没有笔记的章节里常驻、
@@ -2779,6 +2784,15 @@ export class ReaderView extends ItemView {
     if (!canResumeStart(p, chapter, ctx)) return undefined;
     const blocks = this.host.currentChapterBlocks?.() ?? [];
     return resumeStartAnchor(p, blocks, chapter, ctx) ?? undefined;
+  }
+
+  /** 顶栏刷新：只对 base 书；重解析后更新目录并保持当前笔记位置 */
+  private async reloadBaseBook(): Promise<void> {
+    if (!this.host.isBase || !this.host.reload) return;
+    await this.host.reload();
+    this.publishToc();
+    this.syncToolState();
+    this.publishSurface?.();
   }
 
   private toggleTts(): void {

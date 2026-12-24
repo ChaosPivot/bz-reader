@@ -262,7 +262,7 @@ function highlightRowHtml(m: MarkRow): string {
   const delAttrs = m.nativeTarget
     ? `data-act="basedel" data-path="${esc(m.nativeTarget.path)}" data-start="${m.nativeTarget.sourceStart}" data-end="${m.nativeTarget.sourceEnd}" data-book="${esc(m.bookId)}"`
     : `data-act="delmark" data-id="${esc(m.id)}"`;
-  const dot = m.native ? '' : `<i class="dot" style="background:${m.css}"></i>`;
+  const dot = `<i class="dot" style="background:${m.css}"></i>`;
   return `<div class="bzs-hlit" style="--c:${m.css}" ${jumpAttrs} role="button" tabindex="0">
               <span class="tx">${dot}${esc(m.text)}</span>
               ${m.comment ? `<span class="cm"><b>${t('side.ideaTag')}</b><span class="cmm">${esc(m.comment)}</span></span>` : ''}

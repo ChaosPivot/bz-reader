@@ -25,6 +25,10 @@ import { esc } from './render/html';
 export interface ToolbarColor {
   value: string;
   css: string;
+  /** base 书 Obsidian 彩色高亮：色点显示 emoji 圆点（不画 CSS 背景圆） */
+  emoji?: string;
+  /** 覆盖色点文案（默认走 colorLabel(value)） */
+  label?: string;
 }
 
 /**
@@ -438,12 +442,14 @@ export function toolbarHtml(input: ToolbarHtmlInput): string {
 
   const dots = colors
     .map((c) => {
-      const label = colorLabel(c.value);
-      return `<button type="button" class="bzs-pendot${c.value === input.color ? ' on' : ''}" data-act="${esc(
-        acts.dot,
-      )}" data-v="${esc(c.value)}"${attrs}${tipAttr(label)} style="background:${esc(c.css)}"><span class="bzs-sr-only">${esc(
+      const label = c.label ?? colorLabel(c.value);
+      const emoji = c.emoji ? `<span class="bzs-pendot-e" aria-hidden="true">${esc(c.emoji)}</span>` : '';
+      const style = c.emoji ? '' : ` style="background:${esc(c.css)}"`;
+      return `<button type="button" class="bzs-pendot${c.emoji ? ' is-emoji' : ''}${
+        c.value === input.color ? ' on' : ''
+      }" data-act="${esc(acts.dot)}" data-v="${esc(c.value)}"${attrs}${tipAttr(label)}${style}><span class="bzs-sr-only">${esc(
         label,
-      )}</span></button>`;
+      )}</span>${emoji}</button>`;
     })
     .join('');
 
@@ -507,9 +513,21 @@ export function toolbarHtml(input: ToolbarHtmlInput): string {
     return `<button type="button" class="${cls}" data-act="${esc(actOf(item.act))}"${attrs}>${esc(label)}</button>`;
   };
 
-  const parts = input.baseHighlight
-    ? [baseBtn(), '<span class="div"></span>', visible.map(btn).join('')]
-    : [dots, '<span class="div"></span>', visible.map(btn).join('')];
+  /* base 书：复用插件的色点选择模式。色点非空时用色点选高亮颜色，
+     第一个默认色点写纯 ==...==，其余用 Obsidian 彩色 emoji；完整落在
+     已有高亮内时额外给一颗「取消高亮」（色点用于改色）。老调用方若仍
+     传 colors=[] 则退回单颗高亮按钮。 */
+  const parts =
+    input.baseHighlight && colors.length
+      ? [
+          dots,
+          input.baseHighlight === 'remove' ? baseBtn() : '',
+          '<span class="div"></span>',
+          visible.map(btn).join(''),
+        ].filter(Boolean)
+      : input.baseHighlight
+        ? [baseBtn(), '<span class="div"></span>', visible.map(btn).join('')]
+        : [dots, '<span class="div"></span>', visible.map(btn).join('')];
   if (overflow.length) {
     const more = input.icon
       ? `<span class="bzs-tbi" data-icon="more-horizontal"></span>`

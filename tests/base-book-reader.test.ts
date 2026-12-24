@@ -738,6 +738,51 @@ describe('base 书划词性能（防 O(n²) 回归）', () => {
   });
 });
 
+describe('base 书彩色高亮（Obsidian emoji）', () => {
+  it('渲染时剥掉颜色 emoji，选区落在彩色高亮内识别为取消/当前色，改色写回新 emoji', async () => {
+    const files: Record<string, string> = {
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'alpha ==🔴needle== omega',
+    };
+    const app = makeApp(files);
+    const onSelect = vi.fn();
+    const onNativeHighlightTap = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(
+      container,
+      'Books/index.base',
+      mountOpts({ onSelect, onNativeHighlightTap }) as never,
+    );
+    const body = container.querySelector<HTMLElement>('.bzr-base-chapter-body')!;
+    const mark = body.querySelector('mark')!;
+    expect(mark.textContent).toBe('needle');
+    expect(host.nativeHighlights()[0]).toMatchObject({ text: 'needle', color: 'vermilion' });
+
+    mark.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(onNativeHighlightTap).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'needle', path: 'Books/one.md' }),
+    );
+
+    const textNode = mark.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 3);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const info = onSelect.mock.calls.at(-1)![0];
+    expect(info.baseHighlightState).toBe('remove');
+    expect(info.baseHighlightColor).toBe('vermilion');
+
+    await host.toggleNativeHighlight('add', 'green');
+    expect(files['Books/one.md']).toBe('alpha ==🟢needle== omega');
+    const nextMark = container.querySelector<HTMLElement>('.bzr-base-chapter-body mark')!;
+    expect(nextMark.textContent).toBe('needle');
+    expect(host.nativeHighlights()[0]).toMatchObject({ text: 'needle', color: 'green' });
+  });
+});
+
 describe('base 书滚动贴边切章', () => {
   it('滚轮贴边累计 48px 后切下一篇顶部、重滚切上一篇底部，过渡锁阻止惯性连跳，首末章静默', async () => {
     const files: Record<string, string> = {

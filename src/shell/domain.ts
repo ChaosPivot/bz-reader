@@ -116,29 +116,32 @@ export function nativeMarksOf(
   entries: readonly BaseNativeHighlightItem[],
 ): MarkRow[] {
   const defaultColor = HIGHLIGHT_COLORS[0]!.value;
-  return entries.map((h) => ({
-    id: `${h.path}:${h.sourceStart}:${h.sourceEnd}`,
-    bookId: book.id,
-    bookTitle: displayTitle(book),
-    bookAuthor: displayAuthor(book),
-    text: h.text,
-    comment: '',
-    color: defaultColor,
-    colorLabel: penLabel(defaultColor),
-    css: penCss(defaultColor),
-    chapterTitle: h.chapterTitle?.trim() || NO_CHAPTER,
-    chapterIndex: h.chapterIndex ?? 0,
-    createdAt: h.order,
-    cfiRange: encodeBaseQuoteLocator({
-      v: 1,
-      path: h.path,
-      quote: h.text,
-      prefix: h.prefix,
-      suffix: h.suffix,
-    }),
-    native: true,
-    nativeTarget: { path: h.path, sourceStart: h.sourceStart, sourceEnd: h.sourceEnd },
-  }));
+  return entries.map((h) => {
+    const color = h.color ?? defaultColor;
+    return {
+      id: `${h.path}:${h.sourceStart}:${h.sourceEnd}`,
+      bookId: book.id,
+      bookTitle: displayTitle(book),
+      bookAuthor: displayAuthor(book),
+      text: h.text,
+      comment: '',
+      color,
+      colorLabel: penLabel(color),
+      css: penCss(color),
+      chapterTitle: h.chapterTitle?.trim() || NO_CHAPTER,
+      chapterIndex: h.chapterIndex ?? 0,
+      createdAt: h.order,
+      cfiRange: encodeBaseQuoteLocator({
+        v: 1,
+        path: h.path,
+        quote: h.text,
+        prefix: h.prefix,
+        suffix: h.suffix,
+      }),
+      native: true,
+      nativeTarget: { path: h.path, sourceStart: h.sourceStart, sourceEnd: h.sourceEnd },
+    };
+  });
 }
 
 /** 全库标注，时间倒序（笔记页默认的「最近写过」） */

@@ -116,8 +116,10 @@ export interface ShellSource {
   clearSelection: () => void;
   /** 从笔记库重扫一遍书 */
   syncVault: () => void;
-  /** base 书：切换/添加当前选区对应的原生 == 高亮；返回是否成功 */
-  toggleBaseHighlight?: (mode?: 'toggle' | 'add') => Promise<boolean>;
+  /** base 书：当前活动阅读视图是不是 base 书 */
+  isBaseReader?: () => boolean;
+  /** base 书：切换/添加当前选区对应的原生 == 高亮（可带色名改色）；返回是否成功 */
+  toggleBaseHighlight?: (mode?: 'toggle' | 'add', color?: string) => Promise<boolean>;
   /** base 书：删除指定源文件位置的原生 == 高亮 */
   deleteBaseHighlight?: (path: string, sourceStart: number, sourceEnd: number) => Promise<boolean>;
   /**

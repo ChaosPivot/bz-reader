@@ -8,10 +8,47 @@
  * 不碰 DOM、不碰 Obsidian API，也不读文件。
  * ============================================================ */
 
+export type BaseHighlightColorName = 'amber' | 'vermilion' | 'green' | 'blue';
+
+/**
+ * base 书高亮色点 → 写进源笔记的 Obsidian 1.14 彩色高亮 emoji。
+ * 第一个（amber）是默认高亮，不写 emoji（沿用主题默认高亮色）；
+ * 其余三个对应原插件的朱红/松绿/黛蓝，用 Obsidian 原生 emoji 颜色标记。
+ */
+export const BASE_HIGHLIGHT_EMOJI: Record<BaseHighlightColorName, string> = {
+  amber: '',
+  vermilion: '🔴',
+  green: '🟢',
+  blue: '🔵',
+};
+
+/** Obsidian 1.14 六种颜色 emoji → 插件四色档位（兼容用户在 Obsidian 里手写的彩色高亮） */
+export const OBSIDIAN_HIGHLIGHT_EMOJIS: Record<string, BaseHighlightColorName> = {
+  '🔴': 'vermilion',
+  '🟠': 'vermilion',
+  '🟡': 'amber',
+  '🟢': 'green',
+  '🔵': 'blue',
+  '🟣': 'blue',
+};
+
+/** data-highlight 属性名（Obsidian 原生渲染可能写 red/orange/...）→ 四色档位 */
+export const OBSIDIAN_HIGHLIGHT_ATTRS: Record<string, BaseHighlightColorName> = {
+  red: 'vermilion',
+  orange: 'vermilion',
+  yellow: 'amber',
+  green: 'green',
+  blue: 'blue',
+  purple: 'blue',
+  ...OBSIDIAN_HIGHLIGHT_EMOJIS,
+};
+
 export interface NativeHighlight {
   id: string;
   path: string;
   text: string;
+  /** 彩色高亮的档位；默认高亮没有该字段（按 amber 处理） */
+  color?: BaseHighlightColorName;
   sourceStart: number;
   sourceEnd: number;
   prefix: string;
@@ -115,6 +152,8 @@ interface ParsedHighlight {
   charStart: number;
   charEnd: number;
   text: string;
+  color?: BaseHighlightColorName;
+  emoji?: string;
   block: ParsedBlock;
 }
 
@@ -555,6 +594,46 @@ function makeBlock(
       block,
     });
   }
+
+  /* Obsidian 1.14 彩色高亮把颜色 emoji 紧跟在起始 == 后（==🔴文字==）。
+     emoji 是语法标记、不是可见文字：从 block.chars 中拿掉，并同步修正
+     块内偏移、行内 token/span 与高亮范围；innerStart 推进到 emoji 之后，
+     这样删除/改色时切掉起始 == 会把 emoji 一并去掉，不会把 emoji 留在正文。 */
+  const stripColorMarker = (h: ParsedHighlight): void => {
+    const raw = block.chars.slice(h.charStart, h.charEnd).map((c) => c.ch).join('');
+    const emoji = Object.keys(OBSIDIAN_HIGHLIGHT_EMOJIS).find((e) => raw.startsWith(e));
+    if (!emoji) return;
+    const at = h.charStart;
+    const len = emoji.length;
+    const removed = block.chars.slice(at, at + len);
+    if (removed.length !== len) return;
+    const emojiEndSource = removed[removed.length - 1]!.srcEnd;
+    block.chars.splice(at, len);
+    h.charEnd -= len;
+    h.innerStart = emojiEndSource;
+    h.color = OBSIDIAN_HIGHLIGHT_EMOJIS[emoji];
+    h.emoji = emoji;
+    const shift = (v: number): number => (v >= at + len ? v - len : v > at ? at : v);
+    for (const token of block.tokens) {
+      token.charStart = shift(token.charStart);
+      token.charEnd = shift(token.charEnd);
+    }
+    for (const span of block.spans) {
+      span.charStart = shift(span.charStart);
+      span.charEnd = shift(span.charEnd);
+    }
+    for (const other of block.highlights) {
+      if (other === h) continue;
+      other.charStart = shift(other.charStart);
+      other.charEnd = shift(other.charEnd);
+    }
+  };
+  for (const h of block.highlights) stripColorMarker(h);
+  for (const h of block.highlights) {
+    h.text = block.chars.slice(h.charStart, h.charEnd).map((c) => c.ch).join('');
+  }
+  block.text = block.chars.map((c) => c.ch).join('');
+  block.highlights = block.highlights.filter((h) => h.text.trim().length > 0);
   return block;
 }
 
@@ -817,6 +896,7 @@ export function parseNativeHighlights(markdown: string, path = ''): NativeHighli
         id: `${path}:${h.sourceStart}:${h.sourceEnd}`,
         path,
         text: h.text,
+        ...(h.color ? { color: h.color } : {}),
         sourceStart: h.sourceStart,
         sourceEnd: h.sourceEnd,
         prefix: before,
@@ -875,6 +955,7 @@ interface MatchedSegment {
   end: number;
   srcStart: number;
   srcEnd: number;
+  emoji?: string;
 }
 
 function findBlockForSegment(
@@ -920,7 +1001,7 @@ function applyBlockEdit(
   content: string,
   contentOffset: number,
   cuts: Array<{ start: number; end: number }>,
-  inserts: Array<{ start: number; end: number }>,
+  inserts: Array<{ start: number; end: number; emoji?: string }>,
 ): string {
   const relCuts = cuts
     .map((c) => ({ start: c.start - contentOffset, end: c.end - contentOffset }))
@@ -953,7 +1034,7 @@ function applyBlockEdit(
     const s = mapPos(ins.start - contentOffset);
     const e = mapPos(ins.end - contentOffset);
     if (e <= s) continue;
-    points.set(s, (points.get(s) ?? '') + '==');
+    points.set(s, (points.get(s) ?? '') + '==' + (ins.emoji ?? ''));
     points.set(e, '=='.concat(points.get(e) ?? ''));
   }
   const sorted = [...points.entries()].sort((a, b) => a[0] - b[0]);
@@ -1001,9 +1082,14 @@ export function planBaseHighlightToggle(
   markdown: string,
   selection: BaseHighlightSelection,
   mode: 'toggle' | 'add' = 'toggle',
+  color?: string,
 ): BaseHighlightPlanResult {
   const blocks = parseBlocks(markdown);
   const path = selection.path ?? '';
+  const hasColor = color !== undefined;
+  const colorName: BaseHighlightColorName =
+    color && color in BASE_HIGHLIGHT_EMOJI ? (color as BaseHighlightColorName) : 'amber';
+  const emoji = BASE_HIGHLIGHT_EMOJI[colorName];
   const matched: MatchedSegment[] = [];
 
   for (const segment of selection.blocks) {
@@ -1035,20 +1121,38 @@ export function planBaseHighlightToggle(
       (h) => h.charStart <= only.start && only.end <= h.charEnd,
     );
     if (containing) {
-      if (mode === 'add') return fail('noChange');
-      removedSet.add(containing);
+      if (hasColor) {
+        /* 点色点：完整落在已有高亮里时改整段高亮的颜色（不是只改选区），
+           颜色没变就当作无变化。 */
+        const existingColor = containing.color ?? 'amber';
+        if (existingColor === colorName) return fail('noChange');
+        removedSet.add(containing);
+        const range = resolveSegmentSource(only.block, containing.charStart, containing.charEnd);
+        if ('ok' in range) return range;
+        additions.push({
+          block: only.block,
+          start: containing.charStart,
+          end: containing.charEnd,
+          srcStart: range.srcStart,
+          srcEnd: range.srcEnd,
+          ...(emoji ? { emoji } : {}),
+        });
+      } else {
+        if (mode === 'add') return fail('noChange');
+        removedSet.add(containing);
+      }
     } else {
       for (const h of only.block.highlights) {
         if (h.charStart < only.end && h.charEnd > only.start) removedSet.add(h);
       }
-      additions.push(only);
+      additions.push({ ...only, ...(emoji ? { emoji } : {}) });
     }
   } else {
     for (const seg of matched) {
       for (const h of seg.block.highlights) {
         if (h.charStart < seg.end && h.charEnd > seg.start) removedSet.add(h);
       }
-      additions.push(seg);
+      additions.push({ ...seg, ...(emoji ? { emoji } : {}) });
     }
   }
 
@@ -1076,7 +1180,10 @@ export function planBaseHighlightToggle(
 
   if (!removedSet.size && !additions.length) return fail('noChange');
 
-  const offsets = new Map<ParsedBlock, { cuts: Array<{ start: number; end: number }>; inserts: Array<{ start: number; end: number }> }>();
+  const offsets = new Map<
+    ParsedBlock,
+    { cuts: Array<{ start: number; end: number }>; inserts: Array<{ start: number; end: number; emoji?: string }> }
+  >();
   for (const h of removedSet) {
     const entry = offsets.get(h.block) ?? { cuts: [], inserts: [] };
     entry.cuts.push({ start: h.sourceStart, end: h.innerStart });
@@ -1085,7 +1192,7 @@ export function planBaseHighlightToggle(
   }
   for (const seg of additions) {
     const entry = offsets.get(seg.block) ?? { cuts: [], inserts: [] };
-    entry.inserts.push({ start: seg.srcStart, end: seg.srcEnd });
+    entry.inserts.push({ start: seg.srcStart, end: seg.srcEnd, ...(seg.emoji ? { emoji: seg.emoji } : {}) });
     offsets.set(seg.block, entry);
   }
 
@@ -1123,23 +1230,26 @@ export function planBaseHighlightDelete(
     (h) => h.sourceStart === target.sourceStart && h.sourceEnd === target.sourceEnd,
   );
   if (!existing) return fail('selectionNotFound', 'highlight not found');
-  const block = blocks.find(
-    (b) =>
-      b.supported &&
-      b.contentStart <= existing.sourceStart &&
-      existing.sourceEnd <= b.contentEnd &&
-      b.highlights.some(
-        (h) => h.sourceStart === existing.sourceStart && h.sourceEnd === existing.sourceEnd,
-      ),
-  );
-  if (!block) return fail('selectionNotFound', 'highlight block not found');
+  let block: ParsedBlock | undefined;
+  let parsed: ParsedHighlight | undefined;
+  for (const b of blocks) {
+    if (!b.supported || b.contentStart > existing.sourceStart || existing.sourceEnd > b.contentEnd) continue;
+    const found = b.highlights.find(
+      (h) => h.sourceStart === existing.sourceStart && h.sourceEnd === existing.sourceEnd,
+    );
+    if (!found) continue;
+    block = b;
+    parsed = found;
+    break;
+  }
+  if (!block || !parsed) return fail('selectionNotFound', 'highlight block not found');
   const content = markdown.slice(block.contentStart, block.contentEnd);
   const next = applyBlockEdit(
     content,
     block.contentStart,
     [
-      { start: existing.sourceStart, end: existing.sourceStart + 2 },
-      { start: existing.sourceEnd - 2, end: existing.sourceEnd },
+      { start: existing.sourceStart, end: parsed.innerStart },
+      { start: parsed.innerEnd, end: existing.sourceEnd },
     ],
     [],
   );

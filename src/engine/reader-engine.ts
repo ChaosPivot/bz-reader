@@ -277,8 +277,8 @@ export interface ReaderEngine {
   reload?(): Promise<void>;
   /** base 书当前目录内所有笔记派生的原生 == 高亮（按目录章节 + 源码顺序） */
   nativeHighlights?(): readonly BaseNativeHighlightItem[];
-  /** base 书：切换/添加当前选区对应的原生高亮（直接改写源笔记） */
-  toggleNativeHighlight?(mode?: 'toggle' | 'add'): Promise<BaseHighlightActionResult>;
+  /** base 书：切换/添加当前选区对应的原生高亮（可带色名改色；直接改写源笔记） */
+  toggleNativeHighlight?(mode?: 'toggle' | 'add', color?: string): Promise<BaseHighlightActionResult>;
   /** base 书：按源文件位置删除一个原生高亮 */
   deleteNativeHighlight?(
     path: string,

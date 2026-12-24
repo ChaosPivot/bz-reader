@@ -86,28 +86,42 @@ describe('base 书原生高亮 · 侧栏与工具条（01 / 02 / 04）', () => {
     expect(rows[0]!.cfiRange).toContain('baseloc:');
   });
 
-  it('划词条 base 模式隐藏色点，只多一颗高亮/取消高亮按钮，其他选区动作仍在', () => {
-    const add = toolbarHtml({
-      marked: false,
-      colors: [],
-      baseHighlight: 'add',
-      acts: { dot: 'selpen', highlight: 'selhl', idea: 'selidea', quote: 'selquote', ai: 'selai', bilink: 'selbilink', copy: 'selcopy' },
-    });
-    expect(add).not.toContain('bzs-pendot');
-    expect(add).toContain('data-act="selhl"');
-    expect(add).toContain('高亮');
+  it('划词条 base 模式复用插件色点：首颗默认高亮、后三颗 emoji 圆点；已有高亮内才出现取消高亮', () => {
+    const colors = [
+      { value: 'amber', css: '#e8b53a', label: '高亮' },
+      { value: 'vermilion', css: '#e2571c', emoji: '🔴' },
+      { value: 'green', css: '#4f9a63', emoji: '🟢' },
+      { value: 'blue', css: '#4a83d0', emoji: '🔵' },
+    ];
+    const acts = {
+      dot: 'selpen',
+      highlight: 'selhl',
+      idea: 'selidea',
+      quote: 'selquote',
+      ai: 'selai',
+      bilink: 'selbilink',
+      copy: 'selcopy',
+    };
+    const add = toolbarHtml({ marked: false, colors, baseHighlight: 'add', acts });
+    expect(add).toContain('data-act="selpen"');
+    expect(add).toContain('data-v="amber"');
+    expect(add).toContain('data-v="vermilion"');
+    expect(add).toContain('data-v="green"');
+    expect(add).toContain('data-v="blue"');
+    expect(add).toContain('🔴');
+    expect(add).toContain('🟢');
+    expect(add).toContain('🔵');
+    expect(add).toContain('is-emoji');
+    expect(add).not.toContain('data-act="selhl"');
     expect(add).not.toContain('取消高亮');
     expect(add).toContain('data-act="selidea"');
     expect(add).toContain('data-act="selcopy"');
 
-    const remove = toolbarHtml({
-      marked: false,
-      colors: [],
-      baseHighlight: 'remove',
-      acts: { dot: 'selpen', highlight: 'selhl' },
-    });
+    const remove = toolbarHtml({ marked: false, colors, baseHighlight: 'remove', acts });
+    expect(remove).toContain('data-act="selpen"');
     expect(remove).toContain('data-act="selhl"');
     expect(remove).toContain('取消高亮');
+    expect(remove).toContain('🔴');
   });
 
   it('正文原生高亮简化工具条只生成复制文字/删除高亮两颗按钮', () => {

@@ -119,6 +119,8 @@ export interface SelectionInfo {
   nativeSelection?: BaseSelectionBlock[];
   /** base 书：当前选区是新增高亮还是完整落在已有高亮内（切换为取消） */
   baseHighlightState?: 'add' | 'remove';
+  /** base 书：选区落在已有彩色高亮内时的色名（amber / vermilion / green / blue） */
+  baseHighlightColor?: string;
 }
 
 /** 交给引擎去画的标注（宿主只认定位串与颜色） */

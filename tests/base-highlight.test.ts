@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseNativeHighlights,
+  planBaseHighlightDelete,
   planBaseHighlightToggle,
   type BaseSelectionBlock,
 } from '../src/data/base-highlight';
@@ -240,5 +241,142 @@ describe('planBaseHighlightToggle · 跨块、拒绝与原子性', () => {
     const empty = planBaseHighlightToggle('abc', { blocks: blocks({ text: 'abc', start: 0, end: 0 }) });
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.error.code).toBe('emptySelection');
+  });
+});
+
+describe('Obsidian 1.14 彩色高亮（base）', () => {
+  it('解析彩色 emoji：文本去掉 emoji、保留色名，删除时连 emoji 一起移除', () => {
+    const md = '前 ==🔴红色== 后';
+    const hs = parseNativeHighlights(md, 'a.md');
+    expect(hs).toHaveLength(1);
+    expect(hs[0]).toMatchObject({ text: '红色', color: 'vermilion' });
+    expect(hs[0]!.prefix).toBe('前 ');
+    expect(hs[0]!.suffix).toBe(' 后');
+    expect(md.slice(hs[0]!.sourceStart, hs[0]!.sourceStart + 2)).toBe('==');
+    const res = planBaseHighlightDelete(md, 'a.md', {
+      sourceStart: hs[0]!.sourceStart,
+      sourceEnd: hs[0]!.sourceEnd,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('前 红色 后');
+  });
+
+  it('识别 Obsidian 六种颜色 emoji，未识别的 emoji 保留为普通文字', () => {
+    const md = '==🔴a== ==🟠b== ==🟡c== ==🟢d== ==🔵e== ==🟣f== ==🍎g==';
+    const hs = parseNativeHighlights(md);
+    expect(hs.map((h) => h.text)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', '🍎g']);
+    expect(hs.map((h) => h.color)).toEqual([
+      'vermilion',
+      'vermilion',
+      'amber',
+      'green',
+      'blue',
+      'blue',
+      undefined,
+    ]);
+  });
+
+  it('默认色写纯 ==，彩色色点写 Obsidian emoji 前缀；跨块每段都带颜色', () => {
+    const md = '第一段文字\n\n第二段文字';
+    let res = planBaseHighlightToggle(
+      md,
+      { blocks: blocks(sel('第一段文字', '第一段')) },
+      'add',
+      'amber',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('==第一段==文字\n\n第二段文字');
+
+    res = planBaseHighlightToggle(
+      md,
+      { blocks: blocks(sel('第一段文字', '第一段')) },
+      'add',
+      'vermilion',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('==🔴第一段==文字\n\n第二段文字');
+
+    res = planBaseHighlightToggle(
+      md,
+      {
+        blocks: blocks(
+          sel('第一段文字', '第一'),
+          sel('第二段文字', '第二'),
+        ),
+      },
+      'add',
+      'green',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('==🟢第一==段文字\n\n==🟢第二==段文字');
+  });
+
+  it('已有高亮内点色点改整段颜色；同色无变化；默认色点去掉 emoji', () => {
+    const md = '前 ==文字== 后';
+    const block = '前 文字 后';
+    let res = planBaseHighlightToggle(
+      md,
+      { blocks: blocks(sel(block, '文字')) },
+      'add',
+      'vermilion',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('前 ==🔴文字== 后');
+
+    const colored = '前 ==🔴文字== 后';
+    res = planBaseHighlightToggle(
+      colored,
+      { blocks: blocks(sel(block, '文字')) },
+      'add',
+      'green',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('前 ==🟢文字== 后');
+
+    res = planBaseHighlightToggle(
+      colored,
+      { blocks: blocks(sel(block, '文字')) },
+      'add',
+      'vermilion',
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe('noChange');
+
+    res = planBaseHighlightToggle(
+      colored,
+      { blocks: blocks(sel(block, '文字')) },
+      'add',
+      'amber',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('前 ==文字== 后');
+  });
+
+  it('彩色 emoji 与行内格式组合时保留格式并可改色/删除', () => {
+    const hs = parseNativeHighlights('==🔴**粗体**==', 'a.md');
+    expect(hs[0]).toMatchObject({ text: '粗体', color: 'vermilion' });
+    const block = '粗体';
+    let res = planBaseHighlightToggle(
+      '==🔴**粗体**==',
+      { blocks: blocks(sel(block, '粗体')) },
+      'add',
+      'green',
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('**==🟢粗体==**');
+    res = planBaseHighlightDelete('==🔴**粗体**==', 'a.md', {
+      sourceStart: hs[0]!.sourceStart,
+      sourceEnd: hs[0]!.sourceEnd,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('**粗体**');
+  });
+
+  it('彩色高亮内选中子段取消高亮会移除整段并清掉 emoji，不把 emoji 留在正文', () => {
+    const md = '前 ==🔴红色文字== 后';
+    const block = '前 红色文字 后';
+    const res = planBaseHighlightToggle(md, { blocks: blocks(sel(block, '红色')) }, 'toggle');
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.markdown).toBe('前 红色文字 后');
   });
 });

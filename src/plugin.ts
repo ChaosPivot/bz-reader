@@ -925,7 +925,9 @@ export function createPlugin(cfg: PluginConfig) {
         reloadOfflineAudio: () => void this.activeReader()?.reloadOfflineAudio(),
         deleteOfflineAudio: () => void this.activeReader()?.deleteOfflineAudio(),
         recognizePage: (page, bookId) => this.activeReader()?.recognizePageAt(page, bookId),
-        toggleBaseHighlight: (mode) => this.activeReader()?.toggleBaseHighlight(mode) ?? Promise.resolve(false),
+        isBaseReader: () => this.activeReader()?.isBaseReader() ?? false,
+        toggleBaseHighlight: (mode, color) =>
+          this.activeReader()?.toggleBaseHighlight(mode, color) ?? Promise.resolve(false),
         deleteBaseHighlight: (path, sourceStart, sourceEnd) =>
           this.activeReader()?.deleteBaseHighlight(path, sourceStart, sourceEnd) ?? Promise.resolve(false),
         exportChapters: async (opts) => {

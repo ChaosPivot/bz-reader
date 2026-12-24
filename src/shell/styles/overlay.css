@@ -2290,6 +2290,22 @@ body.theme-dark .bzs-tb-more {
   transform: scale(1.15);
 }
 
+/* base 书 Obsidian 彩色高亮：色点本身画 emoji 圆点，按钮尺寸/选中环/悬停
+   仍走插件同一套 .bzs-pendot，不引入宿主菜单外观。 */
+.bzs-pendot.is-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  font-size: calc(var(--bzr-dot) * .82);
+  line-height: 1;
+}
+.bzs-pendot.is-emoji .bzs-pendot-e {
+  display: block;
+  line-height: 1;
+}
+
 /* 当前色：两道环（底色 + 铜色），不是一根边框——14px 的圆上画框会糊成一团 */
 .bzs-pendot.on {
   box-shadow: 0 0 0 2.5px #fff, 0 0 0 4px rgba(154, 116, 52, .55);

@@ -26,6 +26,8 @@ import {
   type BaseQuoteLocator,
 } from '../../data/base-locator';
 import {
+  OBSIDIAN_HIGHLIGHT_ATTRS,
+  OBSIDIAN_HIGHLIGHT_EMOJIS,
   parseNativeHighlights,
   planBaseHighlightDelete,
   planBaseHighlightToggle,
@@ -120,6 +122,20 @@ interface BaseLeafTexts {
   body: HTMLElement;
   leafEls: HTMLElement[];
   texts: Map<HTMLElement, string>;
+}
+
+function firstTextNode(root: Node): Text | null {
+  const walker = root.ownerDocument?.createTreeWalker(root, 4);
+  if (!walker) return null;
+  return walker.nextNode() as Text | null;
+}
+
+function highlightMarkOf(node: Node, body: HTMLElement): HTMLElement | null {
+  const el = node.nodeType === 1 ? (node as HTMLElement) : node.parentElement;
+  const mark = el?.closest<HTMLElement>('mark') ?? null;
+  if (!mark || !body.contains(mark)) return null;
+  if (mark.classList.contains('bzr-base-search-hit') || mark.classList.contains('bzr-base-hl')) return null;
+  return mark;
 }
 
 function errorMessage(error: unknown): string {
@@ -644,6 +660,7 @@ export class BaseBookEngineHost implements ReaderEngine {
       return;
     }
     if (seq !== this.renderSeq || this.destroyed) return;
+    this.normalizeHighlightMarks(body);
     this.phase = 'ready';
     this.applyScrollRatio(focus.ratio ?? 0);
     if (focus.focusQuote) {
@@ -1148,6 +1165,34 @@ export class BaseBookEngineHost implements ReaderEngine {
     sel?.removeAllRanges?.();
   }
 
+  /**
+   * Obsidian 1.14 彩色高亮的颜色 emoji 是语法标记：原生阅读视图不显示它，
+   * 但不同版本/主题的 DOM 可能仍把它留在文本节点里。这里统一剥掉起始颜色
+   * emoji，并记下色名，保证 DOM 可见文字与源码解析（侧栏、选区映射）一致。
+   */
+  private normalizeHighlightMarks(body: HTMLElement): void {
+    for (const mark of Array.from(body.querySelectorAll<HTMLElement>('mark'))) {
+      if (mark.classList.contains('bzr-base-search-hit') || mark.classList.contains('bzr-base-hl')) continue;
+      let color = OBSIDIAN_HIGHLIGHT_ATTRS[(mark.getAttribute('data-highlight') ?? '').toLowerCase()];
+      const first = firstTextNode(mark);
+      if (first) {
+        const emoji = Object.keys(OBSIDIAN_HIGHLIGHT_EMOJIS).find((e) => first.data.startsWith(e));
+        if (emoji) {
+          color = OBSIDIAN_HIGHLIGHT_EMOJIS[emoji];
+          first.data = first.data.slice(emoji.length);
+        }
+      }
+      if (color) mark.dataset.bzrColor = color;
+    }
+  }
+
+  private highlightColorOfMark(mark: HTMLElement): string | undefined {
+    const stored = mark.dataset.bzrColor;
+    if (stored && stored in OBSIDIAN_HIGHLIGHT_ATTRS) return OBSIDIAN_HIGHLIGHT_ATTRS[stored];
+    if (stored) return stored;
+    return OBSIDIAN_HIGHLIGHT_ATTRS[(mark.getAttribute('data-highlight') ?? '').toLowerCase()];
+  }
+
   private tapNativeHighlight(mark: HTMLElement): boolean {
     const body = this.bodyEl;
     const chapter = this.chapters[this.index];
@@ -1238,14 +1283,17 @@ export class BaseBookEngineHost implements ReaderEngine {
     }
   }
 
-  async toggleNativeHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<BaseHighlightActionResult> {
+  async toggleNativeHighlight(
+    mode: 'toggle' | 'add' = 'toggle',
+    color?: string,
+  ): Promise<BaseHighlightActionResult> {
     const chapter = this.chapters[this.index];
     if (!chapter) return { ok: false, error: { code: 'selectionNotFound' } };
     const blocks = this.pendingNativeSelection;
     if (!blocks || !blocks.length) return { ok: false, error: { code: 'emptySelection' } };
     const path = chapter.path;
     return this.applyHighlightPlan(path, (data) =>
-      planBaseHighlightToggle(data, { path, blocks }, mode),
+      planBaseHighlightToggle(data, { path, blocks }, mode, color),
     );
   }
 
@@ -1492,13 +1540,29 @@ export class BaseBookEngineHost implements ReaderEngine {
       nativeSelection = undefined;
     }
     this.pendingNativeSelection = nativeSelection;
+    let baseHighlightState: 'add' | 'remove' = 'add';
+    let baseHighlightColor: string | undefined;
+    if (nativeSelection) {
+      const startMark = highlightMarkOf(range.startContainer, body);
+      const endMark = highlightMarkOf(range.endContainer, body);
+      if (startMark && startMark === endMark) {
+        baseHighlightState = 'remove';
+        baseHighlightColor = this.highlightColorOfMark(startMark);
+      }
+    }
     const info: SelectionInfo = {
       text: quote,
       cfiRange: encodeBaseQuoteLocator(locator),
       chapterIndex: this.index,
       anchor,
       bounds: anchor,
-      ...(nativeSelection ? { nativeSelection, baseHighlightState: 'add' as const } : {}),
+      ...(nativeSelection
+        ? {
+            nativeSelection,
+            baseHighlightState,
+            ...(baseHighlightColor ? { baseHighlightColor } : {}),
+          }
+        : {}),
     };
     this.opts?.onSelect?.(info, { release });
   }

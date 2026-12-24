@@ -185,7 +185,7 @@ import { collectPdfBacklinks, invalidatePdfBacklinks } from '../data/pdf-backlin
 import { epubBacklinkHits } from '../data/epub-backlink';
 import { dispatchAction, requireCap, autoMarkCurrentSelection } from '../shell/actions';
 import { clearBaseHighlights, nativeHighlightBarHtml, setBaseHighlights } from '../shell/base-highlights';
-import type { BaseHighlightActionError, BaseNativeHighlightItem } from '../data/base-highlight';
+import { BASE_HIGHLIGHT_EMOJI, type BaseHighlightActionError, type BaseNativeHighlightItem } from '../data/base-highlight';
 import { shouldAutoMarkOnSelect, shouldAutoMarkRegion, type AutoMarkGate } from '../shell/auto-mark';
 import type { AiShotCapture } from '../shell/ai-context';
 
@@ -381,6 +381,18 @@ function safeFileName(raw: string): string {
     .trim()
     .slice(0, 80);
   return s || 'audio';
+}
+
+/** base 书划词色点：沿用插件四色与圆形色点样式，后三色显示 Obsidian emoji 圆点 */
+function baseHighlightColors(): Array<{ value: string; css: string; emoji?: string; label?: string }> {
+  return HIGHLIGHT_COLORS.map((c) => {
+    const emoji = BASE_HIGHLIGHT_EMOJI[c.value];
+    return {
+      ...c,
+      ...(emoji ? { emoji } : {}),
+      ...(c.value === 'amber' ? { label: t('tool.highlight') } : {}),
+    };
+  });
 }
 
 export class ReaderView extends ItemView {
@@ -2849,11 +2861,18 @@ export class ReaderView extends ItemView {
     notify(t(key, { detail: error.detail ?? '' }), 'error');
   }
 
-  /** base 书划词条的高亮/取消高亮（或自动划线只新增） */
-  async toggleBaseHighlight(mode: 'toggle' | 'add' = 'toggle'): Promise<boolean> {
+  /** base 书：当前是否正在读 base 书（供动作层分流色点） */
+  isBaseReader(): boolean {
+    return this.host.isBase === true;
+  }
+
+  /** base 书划词条的高亮/取消高亮（或按色点改色/新增；自动划线只新增默认色） */
+  async toggleBaseHighlight(mode: 'toggle' | 'add' = 'toggle', color?: string): Promise<boolean> {
     if (!this.host.isBase || !this.host.toggleNativeHighlight) return false;
-    const res = await this.host.toggleNativeHighlight(mode);
+    const res = await this.host.toggleNativeHighlight(mode, color);
     if (!res.ok) {
+      /* 点当前颜色本来就不该改源文：静默当作无操作，不弹「无需修改」错误 */
+      if (color && res.error.code === 'noChange') return false;
       this.notifyBaseHighlightError(res.error);
       return false;
     }
@@ -5437,10 +5456,16 @@ export class ReaderView extends ItemView {
        按 CFI 再找一次，那两颗才会写「查看名词 / 查看段落」。以前只看 marked，
        刚存完再选中同一段，按钮还写「存为名词」，点下去却打开了笔记。 */
     const saved = savedHighlight(book, marked, info.cfiRange);
+    const isBase = this.host.isBase;
     /* 划词时色点也要亮出「当前用哪个色」：设置页那行和这里读的是同一份
        state.pen。以前只按 marked 判，划词时四个色点都不亮，用户看不出
-       上次选的颜色还记着。点已有划线时仍按那条线的颜色亮。 */
-    const activeColor = marked?.color ?? getShellState().pen;
+       上次选的颜色还记着。点已有划线时仍按那条线的颜色亮；base 书选在
+       已有彩色高亮内时按那条高亮的颜色亮。 */
+    const baseColor =
+      info.baseHighlightColor && HIGHLIGHT_COLORS.some((c) => c.value === info.baseHighlightColor)
+        ? info.baseHighlightColor
+        : undefined;
+    const activeColor = isBase ? (baseColor ?? getShellState().pen) : (marked?.color ?? getShellState().pen);
 
     const bar = el('div', 'bzs-selbar');
     if (live) bar.classList.add('is-marked');
@@ -5450,7 +5475,6 @@ export class ReaderView extends ItemView {
        没装 bz 时这两颗按钮按下去只会弹一句「还没装」——不如不出现。 */
     const kb = can('ai') && bzEntryReady(this.app);
     const reviewReady = !!findReviewApi(this.app);
-    const isBase = this.host.isBase;
     setHtml(
       bar,
       toolbarHtml({
@@ -5459,7 +5483,7 @@ export class ReaderView extends ItemView {
           ? { baseHighlight: info.baseHighlightState === 'remove' ? 'remove' : 'add' }
           : {}),
         color: activeColor,
-        colors: isBase ? [] : HIGHLIGHT_COLORS,
+        colors: isBase ? baseHighlightColors() : HIGHLIGHT_COLORS,
         /* 手机只留用户设的颗数；桌面窄到放不下时，把知识库两颗收进「⋯」。
            2026-11-29：读用户自己那份布局（桌面 / 手机各存各的 prefs） */
         compact: isMobileShell(),

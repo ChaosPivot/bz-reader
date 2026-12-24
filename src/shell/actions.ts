@@ -3803,6 +3803,13 @@ export function dispatchAction(
          在划词条上点色点只影响这一条，下次又回到琥珀。 */
       const color = d.v && isHighlightColor(d.v) ? d.v : getState().pen;
       if (color !== getState().pen) setState({ pen: color });
+      const src = getShellSource();
+      /* base 书：色点直接走原生 == 写回（默认色写纯 ==，彩色写 Obsidian emoji 前缀） */
+      if (src?.isBaseReader?.()) {
+        void src.toggleBaseHighlight?.('add', color);
+        finishSelection('selpen');
+        break;
+      }
       // 手机上选中即已划上一条，色点只改它的颜色；桌面上是「选色才落笔」
       const reuse = RT.selMarkId;
       if (reuse && recolorMark(reuse, color)) break;

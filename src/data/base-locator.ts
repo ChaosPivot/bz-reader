@@ -83,6 +83,23 @@ function commonPrefix(a: string, b: string): number {
   return n;
 }
 
+/** 在正文文本的 [start,end) 处生成带 ±30 字上下文的引用定位。 */
+export function makeQuoteLocator(
+  path: string,
+  text: string,
+  start: number,
+  end: number,
+  quote = text.slice(start, end),
+): BaseQuoteLocator {
+  return {
+    v: 1,
+    path,
+    quote,
+    prefix: text.slice(Math.max(0, start - 30), start),
+    suffix: text.slice(end, end + 30),
+  };
+}
+
 /** 在正文里按文字+上下文重新定位引用；找不到返回 null。 */
 export function locateQuote(
   text: string,

@@ -34,8 +34,7 @@ export type BaseResolveStage =
   | 'structure'
   | 'filter'
   | 'formula'
-  | 'sort'
-  | 'runtime';
+  | 'sort';
 
 export interface BaseResolveError {
   stage: BaseResolveStage;
@@ -107,10 +106,14 @@ function normalizeFilter(node: unknown): FilterNode | null {
   }
   const raw = obj[key];
   if (key === 'not') {
-    if (!Array.isArray(raw) && raw !== null && typeof raw !== 'object' && typeof raw !== 'string') {
+    if (raw === null || raw === undefined) {
+      throw new Error('filter "not" must be a filter or array');
+    }
+    if (typeof raw !== 'object' && typeof raw !== 'string') {
       throw new Error('filter "not" must be an array or filter');
     }
     const list = Array.isArray(raw) ? raw : [raw];
+    if (!list.length) throw new Error('filter "not" must not be empty');
     const items: FilterNode[] = [];
     for (const item of list) {
       const child = normalizeFilter(item);

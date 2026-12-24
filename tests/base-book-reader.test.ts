@@ -149,9 +149,9 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     expect(info.percent).toBe(0);
 
     await host.next();
-    expect(root.scrollTop).toBe(90);
+    expect(root.scrollTop).toBe(100);
     info = onRelocate.mock.calls.at(-1)![0];
-    expect(info.percent).toBeCloseTo(0.1);
+    expect(info.percent).toBeCloseTo(1 / 9);
     expect(info.chapterHref).toBe(baseHrefOf('Books/one.md'));
 
     root.scrollTop = 300;
@@ -216,11 +216,11 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     delete files['Books/two.md'];
     const host3 = new BaseBookEngineHost(app);
     await host3.mount(container, 'Books/index.base', mountOpts() as never);
-    await host3.start(gone, 0);
+    await host3.start(gone, 0.8);
     expect(host3.currentChapterTitle()).toBe('00');
   });
 
-  it('空目录 start 不报错且不产生进度回调；销毁后滚动不再回调', async () => {
+  it('空目录 start 上报进度 0；销毁后滚动不再回调', async () => {
     const app = makeApp({
       'Books/index.base': ALL_BOOKS,
       'Other/x.md': 'X',
@@ -229,7 +229,7 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     const host = new BaseBookEngineHost(app);
     await host.mount(container, 'Books/index.base', mountOpts({ onRelocate }) as never);
     await host.start();
-    expect(onRelocate).not.toHaveBeenCalled();
+    expect(onRelocate).toHaveBeenCalledWith(expect.objectContaining({ percent: 0 }));
     await host.destroy();
 
     const app2 = makeApp({ 'Books/index.base': ALL_BOOKS, 'Books/one.md': 'One' });
@@ -244,6 +244,18 @@ describe('base 书引擎 · 导航、进度与恢复（04）', () => {
     root.dispatchEvent(new Event('scroll'));
     expect(onRelocate2.mock.calls.length).toBe(before);
   });
+  it('onReady 上报真实笔记字符数（画像/统计不按 .base 字节估算）', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': '---\ntitle: Secret\n---\nHello world',
+      'Books/two.md': 'Two body',
+    });
+    const onReady = vi.fn();
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts({ onReady }) as never);
+    expect(onReady.mock.calls[0]![1].wordCount).toBe('Helloworld'.length + 'Twobody'.length);
+  });
+
 });
 
 describe('base 书引擎 · 书内/书外链接（05）', () => {
@@ -363,7 +375,7 @@ describe('base 书引擎 · 标注、高亮与书签（07）', () => {
     const selection = document.getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
-    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    container.querySelector<HTMLElement>('.bzr-base-book')!.dispatchEvent(new Event('pointerup', { bubbles: true }));
 
     expect(onSelect).toHaveBeenCalled();
     const info = onSelect.mock.calls.at(-1)![0];
@@ -442,6 +454,8 @@ describe('base 书引擎 · 书内全文搜索（08）', () => {
     expect(hits.some((h) => h.excerpt.includes('关键词'))).toBe(true);
     expect(hits.every((h) => h.cfi.startsWith('baseloc:'))).toBe(true);
     expect(decodeBaseQuoteLocator(hits[0]!.cfi)?.path).toBe('Books/one.md');
+    expect(hits.map((h) => h.chapterLabel)).toEqual(['one', 'two']);
+    expect(hits.map((h) => h.chapterIndex)).toEqual([0, 1]);
 
     // frontmatter 与 Markdown 语法不可见，不匹配
     expect(await host.search('Secret')).toEqual([]);
@@ -467,6 +481,27 @@ describe('base 书引擎 · 书内全文搜索（08）', () => {
     expect(await host.search('更新后的正文')).toHaveLength(1);
     expect(await host.search('不存在的内容')).toEqual([]);
   });
+  it('同一章节内点击第二条命中：按定位串重新标记到第二处', async () => {
+    const app = makeApp({
+      'Books/index.base': ALL_BOOKS,
+      'Books/one.md': 'alpha beta alpha',
+    });
+    const host = new BaseBookEngineHost(app);
+    await host.mount(container, 'Books/index.base', mountOpts() as never);
+    await host.start();
+    const hits = await host.search('alpha');
+    expect(hits).toHaveLength(2);
+    await host.highlightQuery('alpha', hits[0]!.cfi);
+    let mark = container.querySelector<HTMLElement>('mark.bzr-base-search-hit')!;
+    expect(mark.dataset.bzrCfi).toBe(hits[0]!.cfi);
+    await host.highlightQuery('alpha', hits[1]!.cfi);
+    const marks = container.querySelectorAll<HTMLElement>('mark.bzr-base-search-hit');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.dataset.bzrCfi).toBe(hits[1]!.cfi);
+    mark = marks[0]!;
+    expect(mark.previousSibling?.textContent ?? '').toContain('alpha beta ');
+  });
+
 });
 
 describe('base 书引擎 · 手动刷新（09）', () => {

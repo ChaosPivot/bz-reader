@@ -2796,6 +2796,10 @@ export class ReaderView extends ItemView {
   }
 
   private toggleTts(): void {
+    if (this.host.isBase) {
+      notify(t('notice.base.unsupported'), 'info', 2200);
+      return;
+    }
     /* 「准备中」也算开着：再点一下是取消，不是又排一遍队（2026-11-15）。
        以前这里只看 speaking，而 speaking 要等播放器建好才为 true——中间
        那几秒里点第二下，走的还是「开始」，两条链路叠着跑，观感就是
@@ -3544,6 +3548,7 @@ export class ReaderView extends ItemView {
    * `point` 是刚写进去的那一条：设置层的落盘不保证同步可见，拿返回值更稳。
    */
   private maybeShowTtsResume(point?: TtsResumePoint | null): void {
+    if (this.host.isBase) return;
     if (this.closed || this.speaking || this.ttsOpening) return;
     const p = point ?? shellSettings().ttsResume;
     if (!p || p.bookId !== this.bookId) return;
@@ -3604,6 +3609,10 @@ export class ReaderView extends ItemView {
    * speakPage 自己退回这一页第一句——宁可少念一句，不可跳到别处。
    */
   private resumeTts(): void {
+    if (this.host.isBase) {
+      notify(t('notice.base.unsupported'), 'info', 2200);
+      return;
+    }
     if (this.speaking || this.ttsOpening) return;
     const p = shellSettings().ttsResume;
     if (!p || p.bookId !== this.bookId) return;

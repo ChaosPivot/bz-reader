@@ -22,6 +22,7 @@ describe('base 书功能门控（10）', () => {
     expect(isBaseUnsupportedAction('exportfile')).toBe(true);
     expect(isBaseUnsupportedAction('statsrange')).toBe(true);
     expect(isBaseUnsupportedAction('selai')).toBe(true);
+    expect(isBaseUnsupportedAction('hlai')).toBe(true);
     expect(isBaseUnsupportedAction('toc')).toBe(false);
     expect(isBaseUnsupportedAction('search')).toBe(false);
     expect(isBaseUnsupportedAction('refresh')).toBe(false);

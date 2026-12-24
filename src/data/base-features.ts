@@ -36,14 +36,11 @@ export function baseSupportsFeature(_feature: BaseFeature): boolean {
 
 /** 在 base 书上下文里会命中并给出「暂不支持」提示的动作。 */
 export function isBaseUnsupportedAction(act: string): boolean {
-  return (
-    act === 'selai' ||
-    act === 'export' ||
-    act === 'exportfile' ||
-    act === 'bookmap' ||
-    act === 'guide' ||
-    act.startsWith('tts') ||
-    act.startsWith('ai') ||
-    act.startsWith('stats')
-  );
+  let feature: BaseFeature | null = null;
+  if (act === 'selai' || act === 'hlai' || act.startsWith('ai')) feature = 'ai';
+  else if (act === 'bookmap' || act === 'guide') feature = 'ai';
+  else if (act.startsWith('tts')) feature = 'tts';
+  else if (act === 'export' || act === 'exportfile') feature = 'export';
+  else if (act.startsWith('stats')) feature = 'stats';
+  return feature !== null && !baseSupportsFeature(feature);
 }

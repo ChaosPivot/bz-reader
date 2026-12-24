@@ -22,6 +22,7 @@ import {
   encodeBasePosLocator,
   encodeBaseQuoteLocator,
   locateQuote,
+  makeQuoteLocator,
   type BaseQuoteLocator,
 } from '../../data/base-locator';
 import type { EngineMeta } from '../../data/book-meta';
@@ -117,7 +118,6 @@ export class BaseBookEngineHost implements ReaderEngine {
   private readonly app: App;
   private container: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
-  private titleEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
   private component: Component | null = null;
   private opts: MountOptions | null = null;
@@ -130,7 +130,7 @@ export class BaseBookEngineHost implements ReaderEngine {
   private destroyed = false;
   private suppressScroll = false;
   private annotations: HostAnnotation[] = [];
-  private searchMarks: HTMLElement[] = [];
+  private selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -198,7 +198,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     const doc = root.ownerDocument;
     root.replaceChildren();
     this.bodyEl = null;
-    this.titleEl = null;
     const box = this.makeEl(doc, 'div', `bzr-base-state is-${kind}`);
     const head = this.makeEl(doc, 'div', 'bzr-base-state-title');
     head.textContent = title;
@@ -228,7 +227,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     const meta: EngineMeta = {
       title,
       chapterCount: this.chapters.length,
-      wordCount: 0,
+      wordCount: this.wordCount,
     };
     const book = {
       metadata: { title },
@@ -246,16 +245,26 @@ export class BaseBookEngineHost implements ReaderEngine {
   private attachRootListeners(root: HTMLElement): void {
     root.addEventListener('scroll', this.onRootScroll);
     root.addEventListener('mouseup', this.onRootMouseUp);
+    root.addEventListener('pointerup', this.onRootMouseUp);
+    root.addEventListener('touchend', this.onRootMouseUp);
     root.addEventListener('keyup', this.onRootKeyUp);
     root.addEventListener('click', this.onRootClick);
+    root.ownerDocument.addEventListener('selectionchange', this.onSelectionChange);
   }
 
   private detachRootListeners(root: HTMLElement | null): void {
     if (!root) return;
     root.removeEventListener('scroll', this.onRootScroll);
     root.removeEventListener('mouseup', this.onRootMouseUp);
+    root.removeEventListener('pointerup', this.onRootMouseUp);
+    root.removeEventListener('touchend', this.onRootMouseUp);
     root.removeEventListener('keyup', this.onRootKeyUp);
     root.removeEventListener('click', this.onRootClick);
+    root.ownerDocument.removeEventListener('selectionchange', this.onSelectionChange);
+    if (this.selectionTimer !== null) {
+      clearTimeout(this.selectionTimer);
+      this.selectionTimer = null;
+    }
   }
 
   private readonly onRootScroll = (): void => {
@@ -269,6 +278,15 @@ export class BaseBookEngineHost implements ReaderEngine {
 
   private readonly onRootKeyUp = (): void => {
     this.emitSelection(true);
+  };
+
+  private readonly onSelectionChange = (): void => {
+    if (this.destroyed) return;
+    if (this.selectionTimer !== null) clearTimeout(this.selectionTimer);
+    this.selectionTimer = setTimeout(() => {
+      this.selectionTimer = null;
+      if (!this.destroyed) this.emitSelection(false);
+    }, 140);
   };
 
   private readonly onRootClick = (event: Event): void => {
@@ -362,9 +380,26 @@ export class BaseBookEngineHost implements ReaderEngine {
       return;
     }
 
+    await this.refreshWordCount();
+    if (this.destroyed) return;
     await this.renderChapter(0, { emit: false });
     if (this.destroyed) return;
     this.notifyReady(vaultPath);
+  }
+
+  /** 用来给画像/统计估算的真实笔记字符数，而不是 .base 文件自身字节数。 */
+  private async refreshWordCount(): Promise<void> {
+    let total = 0;
+    for (const chapter of this.chapters) {
+      if (this.destroyed) return;
+      try {
+        const md = await this.app.vault.adapter.read(chapter.path);
+        total += stripFrontmatter(md).replace(/\s+/g, '').length;
+      } catch {
+        /* missing note handled when rendering; skip in count */
+      }
+    }
+    this.wordCount = total;
   }
 
   private async renderChapter(index: number, focus: FocusOptions = {}): Promise<void> {
@@ -374,14 +409,12 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.index = index;
     const seq = ++this.renderSeq;
     this.clearComponent();
-    this.searchMarks = [];
     root.replaceChildren();
     const doc = root.ownerDocument;
     const title = this.makeEl(doc, 'h1', 'bzr-base-chapter-title');
     title.textContent = chapter.title;
     const body = this.makeEl(doc, 'div', 'bzr-base-chapter-body');
     root.append(title, body);
-    this.titleEl = title;
     this.bodyEl = body;
 
     let markdown: string;
@@ -455,7 +488,23 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private emitRelocate(): void {
-    if (!this.chapters.length) return;
+    if (!this.chapters.length) {
+      this.opts?.onRelocate?.({
+        percent: 0,
+        cfi: '',
+        chapterIndex: 0,
+        chapterTitle: '',
+        chapterHref: '',
+        sectionCurrent: 0,
+        sectionTotal: 0,
+        pageInChapter: 0,
+        pagesInChapter: 0,
+        bookPage: 0,
+        bookPages: 0,
+        remainingSeconds: 0,
+      });
+      return;
+    }
     const chapter = this.chapters[this.index];
     if (!chapter) return;
     const ratio = this.chapterRatio();
@@ -479,10 +528,22 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   async start(cfi?: string, fraction = 0): Promise<void> {
-    if (!this.chapters.length) return;
+    if (!this.chapters.length) {
+      this.emitRelocate();
+      return;
+    }
     if (cfi) {
       const ok = await this.goToCfi(cfi);
       if (ok) return;
+      if (decodeBasePosLocator(cfi) || decodeBaseQuoteLocator(cfi) || pathFromBaseHref(cfi)) {
+        if (this.index !== 0 || !this.bodyEl) {
+          await this.renderChapter(0, { ratio: 0 });
+        } else {
+          this.applyScrollRatio(0);
+          this.emitRelocate();
+        }
+        return;
+      }
     }
     const pct = clamp01(fraction);
     if (pct > 0) {
@@ -509,13 +570,13 @@ export class BaseBookEngineHost implements ReaderEngine {
     const max = this.maxScroll();
     if (direction > 0) {
       if (max <= 0 || root.scrollTop >= max - 1) return null;
-      const next = Math.min(max, root.scrollTop + Math.max(1, height * 0.9));
+      const next = Math.min(max, root.scrollTop + Math.max(1, height));
       root.scrollTop = next;
       this.emitRelocate();
       return next;
     }
     if (max <= 0 || root.scrollTop <= 1) return null;
-    const next = Math.max(0, root.scrollTop - Math.max(1, height * 0.9));
+    const next = Math.max(0, root.scrollTop - Math.max(1, height));
     root.scrollTop = next;
     this.emitRelocate();
     return next;
@@ -674,6 +735,7 @@ export class BaseBookEngineHost implements ReaderEngine {
   }
 
   private lastBasePath = '';
+  private wordCount = 0;
 
   toc(): FoliateTOCItem[] {
     return this.chapters.map((chapter, index) => ({
@@ -750,14 +812,14 @@ export class BaseBookEngineHost implements ReaderEngine {
         if (pos < 0) break;
         const end = pos + needle.length;
         const quote = text.slice(pos, end);
-        const prefix = text.slice(Math.max(0, pos - 30), pos);
-        const suffix = text.slice(end, end + 30);
-        const locator: BaseQuoteLocator = { v: 1, path: chapter.path, quote, prefix, suffix };
+        const locator = makeQuoteLocator(chapter.path, text, pos, end, quote);
         const pre = text.slice(Math.max(0, pos - 24), pos).replace(/\s+/g, ' ');
         const post = text.slice(end, end + 24).replace(/\s+/g, ' ');
         hits.push({
           cfi: encodeBaseQuoteLocator(locator),
           excerpt: `${pre}${quote}${post}`,
+          chapterLabel: chapter.title,
+          chapterIndex: idx,
         });
         from = end;
         perChapter += 1;
@@ -774,7 +836,6 @@ export class BaseBookEngineHost implements ReaderEngine {
       }
       body.normalize();
     }
-    this.searchMarks = [];
   }
 
   private textNodeOffsets(): Array<{ node: Text; start: number; end: number }> {
@@ -876,7 +937,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (!found) return false;
     const marks = this.wrapTextRange(found.start, found.end, className, encodeBaseQuoteLocator(locator));
     if (!marks.length) return false;
-    if (className === 'bzr-base-search-hit') this.searchMarks.push(...marks);
     this.scrollToEl(marks[0]!);
     return true;
   }
@@ -965,13 +1025,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     }
     const end = upto.toString().length;
     const quote = bodyText.slice(start, end);
-    const locator: BaseQuoteLocator = {
-      v: 1,
-      path: chapter.path,
-      quote,
-      prefix: bodyText.slice(Math.max(0, start - 30), start),
-      suffix: bodyText.slice(end, end + 30),
-    };
+    const locator = makeQuoteLocator(chapter.path, bodyText, start, end, quote);
     const rect =
       typeof range.getBoundingClientRect === 'function'
         ? range.getBoundingClientRect()
@@ -991,11 +1045,9 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (locator) {
       const quote = decodeBaseQuoteLocator(locator);
       if (quote) {
-        if (
-          quote.path === this.chapters[this.index]?.path &&
-          this.bodyEl?.querySelector('mark.bzr-base-search-hit')
-        ) {
-          return;
+        if (quote.path === this.chapters[this.index]?.path) {
+          const existing = this.bodyEl?.querySelector<HTMLElement>('mark.bzr-base-search-hit');
+          if (existing?.dataset.bzrCfi === locator) return;
         }
         this.clearSearch();
         await this.goToCfi(locator);
@@ -1011,13 +1063,13 @@ export class BaseBookEngineHost implements ReaderEngine {
     const idx = text.toLowerCase().indexOf(needle);
     if (idx < 0) return;
     const quote = text.slice(idx, idx + kw.length);
-    const locatorObj: BaseQuoteLocator = {
-      v: 1,
-      path: this.chapters[this.index]?.path ?? '',
+    const locatorObj = makeQuoteLocator(
+      this.chapters[this.index]?.path ?? '',
+      text,
+      idx,
+      idx + quote.length,
       quote,
-      prefix: text.slice(Math.max(0, idx - 30), idx),
-      suffix: text.slice(idx + quote.length, idx + quote.length + 30),
-    };
+    );
     this.markQuote(locatorObj, 'bzr-base-search-hit');
   }
 
@@ -1106,7 +1158,6 @@ export class BaseBookEngineHost implements ReaderEngine {
     if (container) container.replaceChildren();
     this.container = null;
     this.rootEl = null;
-    this.titleEl = null;
     this.bodyEl = null;
     this.opts = null;
     this.prefs = null;
@@ -1115,7 +1166,7 @@ export class BaseBookEngineHost implements ReaderEngine {
     this.index = 0;
     this.phase = 'idle';
     this.annotations = [];
-    this.searchMarks = [];
     this.lastBasePath = '';
+    this.wordCount = 0;
   }
 }

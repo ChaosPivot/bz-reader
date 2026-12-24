@@ -154,6 +154,9 @@ export interface RelocateInfo {
 export interface SearchHit {
   cfi: string;
   excerpt: string;
+  /** 章节名/序号：供搜索结果显示所属章节；旧引擎可不填 */
+  chapterLabel?: string;
+  chapterIndex?: number;
 }
 
 /**

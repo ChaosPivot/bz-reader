@@ -1627,7 +1627,14 @@ export function closeStudyMoreMenu(): void {
 
 function isActiveBaseBook(): boolean {
   try {
-    const active = liveBooks().find((book) => book.id === getState().bookId);
+    /* 只有阅读视图正处于活动状态才按 base 门控；设置、统计等 study 页
+       不因后台恰有一本 base 书打开而误伤全局入口。 */
+    if (typeof document !== 'undefined' && !document.querySelector('.workspace-leaf.mod-active .bzr-reader')) {
+      return false;
+    }
+    const source = getShellSource();
+    const id = source?.openBookId?.() || getState().bookId;
+    const active = liveBooks().find((book) => book.id === id);
     return active?.fileRef?.format === 'base';
   } catch {
     return false;

@@ -345,7 +345,7 @@ views:
       - property: file.name
         direction: DESC
       - property: formula.来源
-        direction: ASC
+        direction: DESC
       - property: 辑录时间
         direction: ASC
     columnSize:
@@ -353,8 +353,9 @@ views:
       file.name: 825
 `;
     const snapshot = vault([
-      file('200-文献笔记/2B0-摘录/beta.md', { 辑录时间: '2026-09-02' }, { ctime: 2000, mtime: Date.UTC(2026, 8, 10) }),
-      file('200-文献笔记/2A0-手工录入/alpha.md', {}, { ctime: 2000, mtime: Date.UTC(2026, 8, 1) }),
+      file('200-文献笔记/2B0-摘录/x.md', { 辑录时间: '2026-09-02' }, { ctime: 3000, mtime: Date.UTC(2026, 8, 10) }),
+      file('200-文献笔记/2A0-手工录入/x.md', { 辑录时间: '2026-09-02' }, { ctime: 3000, mtime: Date.UTC(2026, 8, 1) }),
+      file('200-文献笔记/2E0-手工录入/x.md', { 辑录时间: '2026-09-01' }, { ctime: 3000, mtime: Date.UTC(2026, 8, 2) }),
       file('200-文献笔记/2A0-手工录入/gamma.md', { 知识节点: ['[[公文写作]]'] }, { ctime: 3000, mtime: Date.UTC(2026, 8, 12) }),
       file('200-文献笔记/2A0-手工录入/delta.md', { 所属项目: '[[项目]]' }, { ctime: 4000, mtime: Date.UTC(2026, 8, 13) }),
       file('200-文献笔记/2D0-图书笔记/old.md', {}, { ctime: 5000, mtime: Date.UTC(2026, 8, 20) }),
@@ -367,11 +368,22 @@ views:
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // ctime 相同（2000）：file.name DESC → beta 在 alpha 前
+    // ctime 相同（3000）、file.name 相同（x.md）→ formula.来源 DESC 决定摘录在手工录入前；
+    // 同为手工录入的两篇再由辑录时间 ASC 分先后。
     expect(result.chapters.map((c) => c.path)).toEqual([
-      '200-文献笔记/2B0-摘录/beta.md',
-      '200-文献笔记/2A0-手工录入/alpha.md',
+      '200-文献笔记/2B0-摘录/x.md',
+      '200-文献笔记/2E0-手工录入/x.md',
+      '200-文献笔记/2A0-手工录入/x.md',
     ]);
+  });
+
+  it('not 为空或 null 返回 structure 错误', () => {
+    for (const source of ['filters:\n  not: null\nviews:\n  - type: table\n', 'filters:\n  not: []\nviews:\n  - type: table\n']) {
+      const result = resolveBaseBook({ source, basePath: 'index.base', vault: vault([file('a.md')]) });
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.error.stage).toBe('structure');
+    }
   });
 
   it('sort 结构非法返回 structure 错误', () => {
